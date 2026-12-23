@@ -8,6 +8,8 @@ Street parking helper for Belgium: detects the municipality, makes the driver co
 - Prices: `card`, `quote` and `prices` in `logic.js` work out a stay minute by minute from the rules in `data/zones.json`, with public holidays counted as Sundays. Between two published steps they show the next step as "up to".
 - Prices come from the parking data of Brussels and Antwerp, and from the council regulations or city pages of Ghent, Liège, Mons and Namur. Links are next to each city in `tools/build-zones.py`. La Louvière has zones but no published price data.
 - Layout: a map with a search bar and filters on top, and a sheet from below (half or full height). Forms fill the screen. From 760 px wide the sheet becomes a side panel.
+- Search: `data/streets.txt` holds every street in the federal BeSt register, `data/addr/<town>.txt` its house numbers. Both load only when needed and are searched on the phone, so nobody's typing leaves it. Rebuild with `tools/build-streets.py` a few times a year (it adds about 13 MB to the repository each time).
+- Meter numbers: `tools/build-meters.py` (Brussels, Liège, Mons, Namur, Tournai, Verviers) and `tools/build-zones.py` (Ghent). Other towns publish none.
 - Languages: `i18n.js` holds every sentence in English, Dutch and French. Use `tr('…')` for new text; `npm test` lists what is not translated. The app starts in the phone's language.
 - Text sizes are in rem: the Aa button scales everything. Keep it that way.
 - The app never takes payment. The driver picks a 4411 text (start `ZONE PLATE`, stop `Q`), a parking app or the meter, and confirms it worked. What each city accepts is in `PAY` in `logic.js`, with sources: check it now and then.

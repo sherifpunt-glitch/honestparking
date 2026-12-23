@@ -21,8 +21,8 @@
 <main>
   <div id="map" role="application" aria-label="Map of where your car is"></div>
   <div id="top">
-    <div class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="q" type="search" list="towns" aria-label="Type a town or commune" placeholder="Type a town or commune" autocomplete="off" enterkeyhint="search"></div>
-    <datalist id="towns"></datalist>
+    <div class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="q" type="search" aria-label="Street and number, or town" placeholder="Street and number, or town" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
+    <div id="hits" aria-live="polite" hidden></div>
     <div id="filters" class="want" role="group" aria-label="What are you looking for"><button id="w-free" data-want="free"><i style="--z:#2f9e5b"></i>Free now</button><button id="w-blue" data-want="blue"><i style="--z:#2467bd"></i>Blue disc</button><button id="w-site" data-want="site"><i style="--z:#0e5a63"></i>P+R</button></div>
     <p id="zoom-hint" hidden>Zoom in on the map to see the streets in colour.</p>
   </div>

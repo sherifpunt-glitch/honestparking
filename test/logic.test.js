@@ -122,3 +122,28 @@ test('ways to pay: every offered app has a real store page, and unknown towns sa
   const s = { start: 0, end: 36e5, plate: '1ABC234', kind: 'paid' };
   assert.match(L.ics({ ...s, way: 'app', app: 'Seety' }), /Stop your session in Seety/); assert.match(L.ics({ ...s, way: 'meter' }), /paid time runs out/); assert.match(L.ics(s), /Text Q to 4411/);
 });
+
+/* ---------- streets ---------- */
+const ST = L.loadStreets(src('data/streets.txt'), towns), top = (q, pos) => { const h = L.findStreets(ST, towns, q, pos)[0]; return h ? `${h.s.names[0]}|${h.s.town.nl}|${h.num}` : ''; };
+test('streets: all towns, sane places, and searches people really type', () => {
+  assert.ok(ST.length > 135000); assert.equal(new Set(ST.map(s => s.town.id)).size, towns.length); assert.ok(ST.every(s => s.names[0] && s.town));
+  for (let i = 0; i < ST.length; i += 211) { const s = ST[i]; if (s.lat) { const r = L.locate(towns, s.lat, s.lon, 300); assert.ok(r.town === s.town || r.others.some(o => o.town === s.town), s.names[0] + s.town.nl); } }
+  const gent = { lat: 51.05, lon: 3.72 };
+  assert.equal(top('Veldstraat 12 Gent'), 'Veldstraat|Gent|12'); assert.equal(top('veldstraat 12, 9000 ghent'), 'Veldstraat|Gent|12'); assert.equal(top('veldstraat', gent), 'Veldstraat|Gent|');
+  assert.equal(top('Rue de Fer 38 Namur'), 'Rue de Fer|Namen|38'); assert.equal(top('rue neuve bruxelles').split('|')[1], 'Brussel'); assert.equal(top('nieuwstraat 5 1000'), 'Nieuwstraat|Brussel|5');
+  assert.equal(top('meir antwerpen'), 'Meir|Antwerpen|'); assert.equal(top('st pietersnieuwstraat 33 gent'), 'Sint-Pietersnieuwstraat|Gent|33'); assert.equal(top('veldstaat gent'), 'Veldstraat|Gent|');
+  assert.match(top('av louise 54', { lat: 50.84, lon: 4.36 }), /^Louizalaan\|(Brussel|Elsene|Sint-Gillis)\|54$/); assert.match(top('eupen aachener strasse 3'), /^Rue d'Aix la Chapelle\|Eupen\|3$/);
+  assert.equal(top('place du 20 aout liege').split('|')[1], 'Luik'); assert.equal(top('qqqzzz'), ''); assert.equal(L.findTowns(towns, 'bruges')[0].nl, 'Brugge'); assert.equal(L.findTowns(towns, 'liège')[0].nl, 'Luik');
+});
+test('house numbers: exact, with a letter, and the closest when unknown', () => {
+  const s = L.findStreets(ST, towns, 'Veldstraat Gent')[0].s, line = src('data/addr/44021.txt').split('\n')[s.i], h = n => L.house(s, line, n);
+  assert.ok(h('12').exact); assert.ok(L.distance(h('12'), { lat: 51.053263, lon: 3.722089 }) < 3); // checked against the Flemish address service
+  assert.equal(h('12 a').exact, true); assert.equal(h('9999').exact, false); assert.equal(h('x'), null);
+  let n = 0; for (const t of ['21004', '62063', '11002']) { const lines = src(`data/addr/${t}.txt`).split('\n'), own = ST.filter(x => x.town.id === t); assert.equal(lines.length, own.length); own.forEach((x, i) => { for (const y of L.houses(x, lines[i])) { n++; assert.ok(y.num && L.distance(x, y) < 20000, x.names[0] + y.num); } }); }
+  assert.ok(n > 100000);
+});
+test('meters: numbers sit in their own town, and only confirmed ones are offered as a pay code', () => {
+  const m = JSON.parse(src('data/meters.json')).m; assert.ok(m.length > 1500);
+  for (const x of m) { const r = L.locate(towns, x[0], x[1], 200); assert.ok([r.town, ...r.others.map(o => o.town)].some(t => t && (t.nl === x[6] || t.region === '04000' && x[6] === 'Brussel')), x.join()); if (x[7]) assert.equal(x[6], 'Brussel'); }
+  const z = { ...Z, meters: [...Z.meters, ...m] }; assert.ok(L.parkingAt(z, { lat: 50.85202, lon: 4.36729, acc: 0 }).meters[0].pay); assert.ok(!L.parkingAt(z, { lat: 50.6388, lon: 5.576, acc: 0 }).meters[0].pay);
+});

@@ -74,18 +74,19 @@ function showMap(move) {
 
 // The spot someone taps to compare prices. It is separate from the red pin, which is their car.
 const eye = L.marker([0, 0], { keyboard: false, interactive: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#0b3138" stroke="#fff" stroke-width="2.5"/><path d="M29 13.5a9 9 0 1 0 0 13M12 18h11M12 22h11" fill="none" stroke="#fff" stroke-width="3"/></svg>' }) });
-async function lookAt(lat, lon) {
-  const n = ++lookReq; look = { lat, lon, acc: 0, street: '' }; eye.setLatLng([lat, lon]).addTo(map);
+async function lookAt(lat, lon, label = '', mid = false) {
+  const n = ++lookReq; look = { lat, lon, acc: 0, street: label, mid }; eye.setLatLng([lat, lon]).addTo(map);
   const y = map.latLngToContainerPoint([lat, lon]).y; if (y < 185) map.panBy([0, y - 185]); // keep the pin clear of the filters
   rLook(); drawZones(); $('panel').scrollTop = 0;
+  if (label) return;
   const name = await streetName(look); if (n === lookReq && name) { look.street = name; rLook(); }
 }
 
 /* ---------- location ---------- */
-function setPos(lat, lon, acc, how) {
+function setPos(lat, lon, acc, how, label = '') {
   const r = L_.locate(towns, lat, lon, acc);
-  S.loc = { lat, lon, acc, how, at: Date.now(), town: r.town && r.town.id, others: r.others.map(o => o.town.id), street: '' };
-  S.step = 'where'; save(); drawBorders(); drawDots(); showMap(how === 'gps'); render(); street();
+  S.loc = { lat, lon, acc, how, at: Date.now(), town: r.town && r.town.id, others: r.others.map(o => o.town.id), street: label };
+  S.step = 'where'; save(); drawBorders(); drawDots(); showMap(how === 'gps' || !!label); render(); if (!label) street();
 }
 async function street() {
   const l = S.loc, n = ++streetReq;
@@ -111,7 +112,7 @@ function find() {
 }
 function failed(e) {
   render();
-  note(preview ? tr('This preview cannot read your GPS. Pick your town below, or tap the map to place the pin.') : e && e.code === 1 ? tr('Location is switched off for this app. Allow it in your browser settings, or pick your town below.') : tr('No GPS signal. Try again outside, or pick your town below.'), true);
+  note(preview ? tr('This preview cannot read your GPS. Type your street at the top, or tap the map to place the pin.') : e && e.code === 1 ? tr('Location is switched off for this app. Allow it in your browser settings, or type your street at the top.') : tr('No GPS signal. Try again outside, or type your street at the top.'), true);
 }
 function note(t, warn) { $('where-note').textContent = t; $('where-note').className = warn ? 'warn' : ''; }
 
@@ -131,15 +132,16 @@ function rWhere() {
   $('find').hidden = !!t && !busy;
   $('yes').hidden = !t || busy; $('where-lead').hidden = !t;
   $('town').textContent = t ? tn(t) : l ? tr('Outside Belgium') : tr('Where is your car?');
-  $('street').textContent = l && l.street ? tr('Near {0}', l.street) : '';
+  $('street').textContent = l && l.street ? l.how === 'address' || l.how === 'middle' ? l.street : tr('Near {0}', l.street) : '';
   $('here').hidden = busy || !t; if (!$('here').hidden) drawCard($('here'), spot(), t);
   if (busy) return note('');
   if (!l) return note(tr('We look up where you are and what parking costs there. You check it before anything is sent.'));
-  if (!t) return note(tr('Honestparking only covers Belgium for now. Wrong spot? Tap the map or type a town.'), true);
+  if (!t) return note(tr('Honestparking only covers Belgium for now. Wrong spot? Tap the map or type a street.'), true);
   const near = (l.others || []).map(i => towns.find(x => x.id === i)).filter(Boolean).slice(0, 3).map(tn);
   if (near.length) note(tr('You are close to the border with {0}. Rules and zone codes differ there, so check the sign.', near.join(` ${tr('and')} `)), true);
   else if (l.acc > 100) note(tr('GPS is only accurate to about {0} right now. Tap your car on the map.', l.acc > 999 ? Math.round(l.acc / 1000) + ' km' : l.acc + ' m'), true);
-  else note(l.how === 'gps' ? tr('Accurate to about {0} m. Wrong spot? Tap your car on the map.', l.acc) : l.how === 'pin' ? tr('You placed the pin yourself.') : tr('Tap your car on the map to see the price.'));
+  else if (l.how === 'middle') note(tr('This is the middle of the street. Prices can differ further along, so tap your car on the map.'), true);
+  else note(l.how === 'address' ? tr('From the official address list. Parked further along? Tap your car on the map.') : l.how === 'gps' ? tr('Accurate to about {0} m. Wrong spot? Tap your car on the map.', l.acc) : l.how === 'pin' ? tr('You placed the pin yourself.') : tr('Tap your car on the map to see the price.'));
 }
 function rZone() {
   const d = S.draft, blue = d.kind === 'blue', free = d.kind === 'free'; $('zone-err').textContent = '';
@@ -200,7 +202,7 @@ function rPay() {
   $('pay-src').textContent = w.known ? tr('Based on the official parking pages for {0}, checked in December 2026. The meter has the last word.', tn(t)) : tr('We could not check which ways work in {0}. Look for the logos and 4411 on the meter first.', tn(t));
   if (document.activeElement !== $('zone')) $('zone').value = d.zone;
   const used = L_.knownCodes(S.history, S.loc && S.loc.lat ? S.loc : null).slice(0, 2).map(h => [h.zone, tr('used here {0}', new Date(h.start).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' }))]);
-  const close = p ? p.meters.filter(m => !used.some(u => u[0] === m.code)).slice(0, 3).map(m => [m.code, `${m.address}, ${Math.round(m.metres / 5) * 5} m`]) : [];
+  const close = p ? p.meters.filter(m => m.pay && !used.some(u => u[0] === m.code)).slice(0, 3).map(m => [m.code, `${m.address}, ${Math.round(m.metres / 5) * 5} m`]) : [];
   $('known').replaceChildren(...[...used, ...close].map(([code, why]) => { const b = el('button', { onclick() { d.zone = code; save(); rPay(); } }, el('b', { textContent: code }), ' ' + why); b.setAttribute('aria-pressed', L_.clean(d.zone) === code); return b; }));
 }
 function rReview() {
@@ -276,6 +278,7 @@ function rHist() {
 /* ---------- zone details and finder ---------- */
 const COVERED = ['Gent', 'Antwerpen', 'Namen', 'Luik', 'Bergen', 'La Louvière'], covered = t => t && (t.region === '04000' || COVERED.includes(t.nl));
 // Only these draw whole areas, so 'outside the lines' can mean 'usually free'. Namur and Brussels draw street strips with gaps.
+const METERED = ['Gent', 'Brussel', 'Luik', 'Namen', 'Bergen', 'Doornik', 'Verviers']; // see tools/build-meters.py
 const ZONED = ['Gent', 'Antwerpen'], gapText = t => ZONED.includes(t.nl) ? tr('Usually that means free parking, but the map may miss a street. Check for signs or a blue line.') : tr('The map says nothing about this exact spot, so follow the sign on the street.');
 const townNote = t => t.nl === 'Mechelen' ? tr('Around the centre, the city sets blue zones at 2 hours, Monday to Saturday 8:00 to 20:00. Other blue zones differ: Liersesteenweg 1 hour, Nekkerhal and Katanga evenings and weekends.') : '';
 const law = () => tr('Blue zone sign without extra text: disc needed on working days 9:00 to 18:00, for 2 hours at most.');
@@ -308,6 +311,10 @@ function drawCard(box, p, t, small) {
   if (small) return;
   if (c.rows.length) box.append(el('table', {}, el('caption', { textContent: c.list }), el('tbody', {}, ...c.rows.map(row))));
   if (c.tips.length || c.src) { const d = el('details', { open: !!open }, el('summary', { textContent: tr('Rules and hours') }), el('ul', {}, ...c.tips.map(x => el('li', { textContent: x }))), el('small', { textContent: c.src || '' })); box.append(d); }
+  // Meters with their number, where the city publishes them.
+  const near = p ? p.meters.slice(0, 3) : [];
+  if (near.length) box.append(el('div', { className: 'meters' }, el('b', { textContent: tr('Closest parking meters') }), el('ul', {}, ...near.map(m => el('li', {}, el('strong', { textContent: m.code ? tr('No. {0}', m.code) : tr('No number published') }), el('span', { textContent: `${m.address}, ${Math.max(5, Math.round(m.metres / 5) * 5)} m` }))))));
+  else if (!METERED.includes(t.nl)) box.append(el('p', { className: 'meters', textContent: tr('{0} does not publish its meter numbers. You find the number on the meter itself.', tn(t)) }));
   if (speak) box.append(el('button', { className: 'quiet say', textContent: tr('Read this aloud'), onclick: say }));
 }
 function rLook() {
@@ -318,7 +325,7 @@ function rLook() {
 }
 const drive = o => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${o.lat.toFixed(5)},${o.lon.toFixed(5)}`;
 const far = m => m < 5 ? tr('right here') : m < 950 ? `${Math.round(m / 10) * 10} m` : `${I18N.num((m / 1000).toFixed(1))} km`;
-const useSpot = o => { view = 'park'; eye.remove(); setPos(o.lat, o.lon, 0, 'pin'); drawZones(); $('panel').scrollTop = 0; center(o.lat, o.lon, 17); };
+const useSpot = o => { view = 'park'; eye.remove(); setPos(o.lat, o.lon, 0, o.street ? o.mid ? 'middle' : 'address' : 'pin', o.street); drawZones(); $('panel').scrollTop = 0; center(o.lat, o.lon, 17); };
 function rFind() {
   rLook();
   document.querySelectorAll('[data-want]').forEach(b => b.setAttribute('aria-pressed', b.dataset.want === want));
@@ -333,7 +340,12 @@ function rFind() {
     return el('li', {}, el('div', {}, el('b', { textContent: title }), el('strong', { textContent: far(o.metres) }), el('small', { textContent: line })), el('span', { className: 'acts' }, go1, go2));
   }) : [el('li', { textContent: want === 'site' ? tr('No sites loaded.') : want === 'free' && t && ZONED.includes(t.nl) ? tr('No free street is listed here right now. Move the map, or try Blue disc.') : tr('Nothing listed within 3 km. Move the map, or try another choice above.') })]));
 }
-function rSources() { $('sources').replaceChildren(...Object.values(zones.src).map(([n, u, lic, d]) => el('li', {}, el('a', { href: u, target: '_blank', rel: 'noopener', textContent: tr(n) }), ` ${d}, ${lic}`))); }
+const MORE = [
+  ['Belgian address register BeSt (FPS BOSA and the regions)', 'https://opendata.bosa.be/', 'CC BY 4.0', '2026-12'],
+  ['City of Brussels: parking meters', 'https://opendata.brussels.be/explore/dataset/horodateurs-situes-sur-le-territoire-de-la-ville-de-bruxelles/', 'CC0', '2026-12'],
+  ['Liège, Mons, Namur, Tournai and Verviers: parking meters', 'https://www.odwb.be/explore/?q=horodateurs', 'CC BY', '2021-10 / 2026-12'],
+];
+function rSources() { $('sources').replaceChildren(...[...Object.values(zones.src), ...MORE].map(([n, u, lic, d]) => el('li', {}, el('a', { href: u, target: '_blank', rel: 'noopener', textContent: tr(n) }), ` ${d}, ${lic}`))); }
 
 /* ---------- session ---------- */
 function begin(state) {
@@ -409,11 +421,59 @@ $('find').onclick = find; $('yes').onclick = () => {
   const r = p && (p.rule || p.near); if (r) { const st = L_.status(r, new Date()), k = st.kind === 'freenow' || st.kind === 'free' ? 'free' : st.part.k === 'blue' ? 'blue' : 'paid'; if (k !== d.kind) { d.kind = k; d.mins = k === 'blue' ? st.part.m || 120 : 60; } }
   go('zone');
 };
-const typed = e => { const v = e.target.value.trim().toLowerCase(), t = v && towns.find(x => [x.name, x.nl, x.fr].some(n => n.toLowerCase() === v)); if (t) { e.target.value = ''; e.target.blur(); } return t; };
-$('q').oninput = e => {
-  const t = typed(e); if (!t) return; sheet(false); if (view === 'find') return toTown(t); if (S.session) return; streetReq++;
+/* ---------- search: every official street and house number, on the phone itself ---------- */
+let streets = null, loading = null; const addr = {};
+const needStreets = () => loading || (loading = fetch('data/streets.txt').then(r => { if (!r.ok) throw 0; return r.text(); }).then(t => { streets = L_.loadStreets(t, towns); if (searching()) search(); }).catch(() => { loading = null; if (searching()) hits(el('p', { textContent: tr('The street names did not load. Check your internet and try again.') })); }));
+const searching = () => document.body.classList.contains('searching');
+function hits(...kids) { $('hits').replaceChildren(...kids); $('hits').hidden = !kids.length; }
+function endSearch(clear) { document.body.classList.remove('searching'); hits(); if (clear) $('q').value = ''; $('q').blur(); }
+const hitRow = (big, small, onclick) => el('button', { onclick }, el('b', { textContent: big }), el('span', { textContent: small }));
+let found = [];
+function search() {
+  const q = $('q').value.trim(); found = []; if (q.length < 2) return hits();
+  const T = L_.findTowns(towns, q).map(t => ({ t }));
+  const c = map.getCenter(), pos = S.loc && S.loc.lat ? S.loc : map.getZoom() > 11 ? { lat: c.lat, lon: c.lng } : null;
+  found = streets ? [...T, ...L_.findStreets(streets, towns, q, pos, 6 - T.length)] : T;
+  const rows = found.map(f => f.t ? hitRow(tn(f.t), tr('Town'), () => pick(f)) : hitRow(L_.streetLabel(f.s) + (f.num ? ' ' + f.num : ''), `${f.s.post} ${tn(f.s.town)}${f.s.part && L_.fold(f.s.part) !== L_.fold(tn(f.s.town)) ? ` (${f.s.part})` : ''}`, () => pick(f)));
+  if (!streets) rows.push(el('p', { textContent: tr('Loading the street names…') })); else if (!rows.length) rows.push(el('p', { textContent: tr('No street found. Check the spelling, or add the name of the town.') }));
+  hits(...rows);
+}
+function pick(f) {
+  if (f.t) { endSearch(true); return pickTown(f.t); }
+  if (!f.s.lat) { endSearch(true); pickTown(f.s.town); return toast(tr('{0} has no house numbers in the official list, so we do not know where it is. Tap your car on the map.', L_.streetLabel(f.s))); }
+  return f.num ? toHouse(f.s, f.num) : askNumber(f.s);
+}
+// No number typed: show the street, then ask. The number is what makes the price right.
+function askNumber(s) {
+  const name = L_.streetLabel(s); put(s, name, true); $('q').value = '';
+  const inp = el('input', { id: 'hn', inputMode: 'numeric', autocomplete: 'off', maxLength: 8, enterKeyHint: 'go' });
+  const form = el('form', { onsubmit(e) { e.preventDefault(); if (inp.value.trim()) toHouse(s, inp.value); else endSearch(true); } }, el('label', { htmlFor: 'hn', textContent: tr('House number in {0}?', name) }), el('div', { className: 'row' }, inp, el('button', { className: 'go', textContent: tr('Show') })), el('button', { type: 'button', className: 'quiet wide', textContent: tr('I do not know the number'), onclick: () => endSearch(true) }));
+  document.body.classList.add('searching'); hits(form); inp.focus();
+}
+const lines = async t => addr[t.id] = addr[t.id] || (await fetch(`data/addr/${t.id}.txt`).then(r => { if (!r.ok) throw 0; return r.text(); })).split('\n');
+async function toHouse(s, num) {
+  const name = L_.streetLabel(s), want = String(num).trim().toUpperCase(); let h;
+  try {
+    h = L_.house(s, (await lines(s.town))[s.i], want);
+    // Long Brussels streets run through several communes, each with its own numbers.
+    if (!(h && h.exact) && s.town.region === '04000') for (const o of streets.filter(o => o !== s && o.lat && o.town.region === '04000' && o.names[0] === s.names[0] && L_.distance(o, s) < 6000)) { const x = L_.house(o, (await lines(o.town))[o.i], want); if (x && x.exact) { h = x; break; } }
+  } catch { endSearch(true); put(s, name, true); return toast(tr('The house numbers did not load. This is the middle of the street.')); }
+  endSearch(true);
+  if (!h) { put(s, name, true); return toast(tr('Number {0} is not in the official list. This is the middle of the street.', want)); }
+  put(h, `${name} ${h.num}`, false); if (!h.exact) toast(tr('Number {0} is not in the official list. This is number {1}, the closest one.', want, h.num));
+}
+function put(at, label, mid) {
+  sheet(false); if (view === 'find') { center(at.lat, at.lon, 17); return lookAt(at.lat, at.lon, label, mid); }
+  if (!S.session) setPos(at.lat, at.lon, 0, mid ? 'middle' : 'address', label);
+}
+let sq; $('q').oninput = () => { document.body.classList.add('searching'); needStreets(); clearTimeout(sq); sq = setTimeout(search, 160); };
+$('q').onfocus = () => { needStreets(); document.body.classList.add('searching'); search(); };
+$('q').onkeydown = e => { if (e.key === 'Escape') endSearch(true); if (e.key === 'Enter') { e.preventDefault(); clearTimeout(sq); search(); if (found.length) pick(found[0]); } };
+document.addEventListener('pointerdown', e => { if (searching() && !e.target.closest('#top')) endSearch(false); });
+function pickTown(t) {
+  sheet(false); if (view === 'find') return toTown(t); if (S.session) return; streetReq++;
   S.loc = { town: t.id, at: Date.now(), how: 'town', others: [], street: '', acc: 0 }; save(); drawBorders(); drawDots(); showMap(true); render();
-};
+}
 function toTown(t) {
   look = null; lookReq++; eye.remove();
   // Zoom to the parking zones when the town has them: the middle of a commune is often a field.
@@ -459,10 +519,9 @@ $('plate-form').onsubmit = e => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 
-Promise.all([fetch('data/belgium.json').then(r => r.json()), fetch('data/zones.json').then(r => r.json()).then(L_.loadZones).catch(() => zones)]).then(async ([topo, c]) => {
-  zones = c; rSources();
+Promise.all([fetch('data/belgium.json').then(r => r.json()), fetch('data/zones.json').then(r => r.json()).then(L_.loadZones).catch(() => zones), fetch('data/meters.json').then(r => r.json()).catch(() => ({ m: [] }))]).then(async ([topo, c, more]) => {
+  zones = c; zones.meters.push(...more.m); rSources();
   towns = L_.loadTowns(topo);
-  $('towns').replaceChildren(...[...new Set(towns.flatMap(t => [t.name, t.nl, t.fr]))].sort().map(value => el('option', { value })));
   // A confirmed place goes stale: after 10 minutes without a session, ask again.
   if (!S.session && S.loc && !(Date.now() - (S.loc.at || 0) < 6e5)) { S.loc = null; S.step = 'where'; }
   if (S.step === 'review') S.step = 'zone';

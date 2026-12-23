@@ -209,7 +209,7 @@
     // Parking strips are often drawn beside the road: when you are between them, `near` is the closest one.
     const close = rule ? null : all[0] || (wide && within(z, pos, wide)[0]), near = close ? close.s.rule : null;
     return { rule, near, other: [...new Set(all.map(o => o.s.rule).filter(r => r !== rule && (!rule || name(r) !== name(rule) || describe(r) !== describe(rule))).map(name))],
-      meters: z.meters.filter(m => Math.abs(m[0] - pos.lat) < .005 && Math.abs(m[1] - pos.lon) < .005).map(m => ({ lat: m[0], lon: m[1], code: m[2], z: m[3], address: m[4], metres: distance(pos, { lat: m[0], lon: m[1] }) })).filter(m => m.metres <= 250).sort((a, b) => a.metres - b.metres) };
+      meters: z.meters.filter(m => Math.abs(m[0] - pos.lat) < .005 && Math.abs(m[1] - pos.lon) < .005).map(m => ({ lat: m[0], lon: m[1], code: m[2], z: m[3], address: I.lang === 'nl' && m[5] || m[4], town: m[6] || 'Gent', pay: !m[6] || !!m[7], metres: distance(pos, { lat: m[0], lon: m[1] }) })).filter(m => m.metres <= 250).sort((a, b) => a.metres - b.metres) };
   }
   // Nearest places to park. want: 'free' (free now), 'blue' or 'site' (park and ride, carpool).
   function find(z, pos, want, when, km = 2) {
@@ -225,7 +225,7 @@
   // Does a typed Ghent code fit the place? Returns a warning or ''.
   function codeWarning(zones, code, pos, town) {
     code = clean(code);
-    const m = zones.meters.find(x => x[2] === code);
+    const m = zones.meters.find(x => x[2] === code && !x[6]); // Ghent's own list
     if (town && town.nl === 'Gent' && !m) return tr("{0} is not in Ghent's list of meters. Read it again.", code);
     if (m && town && town.nl !== 'Gent') return tr('{0} is a meter in Ghent, but your car is in {1}.', code, I.town(town));
     if (m && pos && pos.lat) { const d = distance(pos, { lat: m[0], lon: m[1] }); if (d > 400 + (pos.acc || 0)) return tr('{0} is the meter at {1}, {2} from your car.', code, m[4], d > 1000 ? I.num((d / 1000).toFixed(1)) + ' km' : Math.round(d / 10) * 10 + ' m'); }
@@ -237,6 +237,67 @@
       `SUMMARY:${tr('Back at the car: {0}', showPlate(s.plate))}`, `DESCRIPTION:${s.kind === 'paid' && s.way === 'app' ? tr('Stop your session in {0}.', s.app) : s.kind === 'paid' && s.way === 'meter' ? tr('Your paid time runs out.') : s.kind === 'paid' ? tr('Text Q to 4411 to stop paying.') : s.kind === 'blue' ? tr('Your parking disc runs out.') : ''}`,
       'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', `DESCRIPTION:${tr('Parking ends in 10 minutes')}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   }
-  const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, payWays, appLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
+  /* ---------- streets: the official BeSt address register, see tools/build-streets.py ---------- */
+  const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+  function loadStreets(text, towns) {
+    const list = []; let town, y, x, i;
+    for (const line of text.split('\n')) {
+      if (line[0] === '#') { town = towns.find(t => t.id === line.slice(1)); y = x = i = 0; continue; }
+      const [a, b, post, part, at] = line.split('|'), s = { names: b ? [a, b] : [a], post, part: part || '', town, i: i++, key: ' ' + fold(a) + (b ? ' / ' + fold(b) : '') };
+      if (at) { const [dy, dx] = at.split(','); y += +dy; x += +dx; s.lat = y / 1e5; s.lon = x / 1e5; }
+      list.push(s);
+    }
+    return list;
+  }
+  // Brussels names are stored Dutch first, the German-speaking towns French or German first.
+  const streetLabel = s => s.names[1] && s.town.region === '04000' && I.lang !== 'nl' ? s.names[1] : s.names[0];
+  const ALSO = { Gent: 'ghent', Antwerpen: 'antwerp', Brugge: 'bruges', Brussel: 'brussels', Oostende: 'ostend', Leuven: 'louvain' }, SHORT = { st: ['sint', 'saint'], ste: ['sainte'], bd: ['boulevard'], bld: ['boulevard'], ave: ['avenue'], ch: ['chaussee'], 11: ['elf', 'onze'], chee: ['chaussee'], stwg: ['steenweg'] };
+  const townKey = t => t.key || (t.key = ' ' + fold([t.nl, t.fr, ALSO[t.nl] || '', t.region === '04000' ? 'brussel bruxelles brussels' : ''].join(' ')));
+  // One wrong, missing, extra or swapped letter at most.
+  function close1(a, b) {
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    const x = a.slice(i), y = b.slice(i), pre = (p, q) => q.startsWith(p) || p.length - q.length === 1 && p.startsWith(q);
+    return pre(x.slice(1), y.slice(1)) || pre(x, y.slice(1)) || pre(x.slice(1), y) || (x[0] === y[1] && x[1] === y[0] && pre(x.slice(2), y.slice(2)));
+  }
+  // "Veldstraat 12 Gent" in any order. Every word must fit the street, the town or the postcode; one number may be the house number.
+  function findStreets(list, towns, q, pos, max = 6) {
+    const words = fold(q.replace(/(\d)\s*[-/]\s*\d+/, '$1')).split(' ').filter(Boolean); if (!words.length || words.join('').length < 2) return [];
+    const has = (key, w) => key.includes(' ' + w) || !!SHORT[w] && SHORT[w].some(v => key.includes(' ' + v + ' ') || key.includes(' ' + v));
+    const run = near => {
+      const fits = (key, w) => has(key, w) || near && w.length > 4 && !/\d/.test(w) && key.split(' ').some(k => k.length > 3 && close1(w, k)), out = [];
+      // Most words miss: look at each town once, and at the rare word first.
+      const inTown = new Map(towns.map(t => [t, words.map(w => fits(townKey(t), w))]));
+      const order = words.map((w, i) => i).sort((a, b) => words[b].length - words[a].length);
+      next: for (const s of list) {
+        const T = inTown.get(s.town); let num = '', name = 0, place = 0, first = false;
+        for (const i of order) {
+          const w = words[i];
+          if (fits(s.key, w)) { name++; if (near || s.key.startsWith(' ' + w) || s.key.includes('/ ' + w)) first = true; } else if (T[i] || s.post === w || s.part && fits(' ' + fold(s.part), w)) place++;
+          else if (/^\d{1,4}[a-z]{0,2}$/.test(w) && !num && words.length > 1) num = w.toUpperCase(); else continue next;
+        }
+        if (!name) continue;
+        const full = s.key.split(' / ').some(k => k.trim().split(' ').length <= name && words.some(w => { const end = k.trim().split(' ').pop(); return end === w || near && w.length > 4 && Math.abs(end.length - w.length) < 2 && close1(w, end); }));
+        const km = pos && pos.lat && s.lat ? distance(pos, s) / 1000 : 300;
+        out.push({ s, num, score: (full ? 0 : 40) + (first ? 0 : 25) + (s.lat ? 0 : 30) - place * 20 + (num && name === 0 ? 50 : 0) + Math.min(60, km < 1 ? km : 6 + 12 * Math.log10(km)) });
+      }
+      return out.sort((a, b) => a.score - b.score || a.s.names[0].length - b.s.names[0].length).slice(0, max);
+    };
+    const hit = run(false); return hit.length ? hit : run(true);
+  }
+  const findTowns = (towns, q) => { const k = fold(q); return k.length < 2 ? [] : towns.filter(t => (' ' + [t.nl, t.fr, ALSO[t.nl] || ''].map(fold).join(' | ')).split(' | ').some(n => n.trim().startsWith(k))).sort((a, b) => a.nl.length - b.nl.length).slice(0, 2); };
+  // One line of data/addr/<town>.txt: "12,dy,dx;…", each relative to the last. No number means the last one plus 2.
+  function houses(s, line) {
+    const out = []; let y = Math.round(s.lat * 1e5), x = Math.round(s.lon * 1e5), last = 0;
+    if (line) for (const p of line.split(';')) { const [n, dy, dx] = p.split(','), num = n || String(last + 2); y += +dy; x += +dx; last = +num; out.push({ num, lat: y / 1e5, lon: x / 1e5 }); }
+    return out;
+  }
+  // The house asked for, or else the closest number, on the same side of the street when there is one.
+  function house(s, line, want) {
+    const all = houses(s, line), w = String(want).toUpperCase().replace(/[^A-Z0-9]/g, ''), n = parseInt(w, 10), v = h => parseInt(h.num, 10);
+    const hit = all.find(h => h.num.replace(/[^A-Z0-9]/g, '') === w) || all.find(h => v(h) === n); if (hit) return { ...hit, exact: true };
+    if (!all.length || !(n > 0)) return null;
+    const cost = h => Math.abs(v(h) - n) + ((v(h) - n) % 2 ? 6 : 0); return { ...all.reduce((a, b) => cost(b) < cost(a) ? b : a), exact: false };
+  }
+  const api = { fold, loadStreets, streetLabel, findStreets, findTowns, houses, house, loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, payWays, appLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);
