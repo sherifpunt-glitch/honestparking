@@ -5,9 +5,12 @@ Street parking helper for Belgium: detects the municipality, makes the driver co
 - `npm start` serves it on http://localhost:8080, `npm test` runs the logic tests. No build step.
 - GPS needs HTTPS (or localhost). Any static host works.
 - `logic.js` is pure logic, `app.js` the interface, `data/belgium.json` the 2025 municipal borders.
+- Prices: `card`, `quote` and `prices` in `logic.js` work out a stay minute by minute from the rules in `data/zones.json`, with public holidays counted as Sundays. Between two published steps they show the next step as "up to".
+- Prices come from the parking data of Brussels and Antwerp, and from the council regulations or city pages of Ghent, Liège, Mons and Namur. Links are next to each city in `tools/build-zones.py`. La Louvière has zones but no published price data.
+- Text sizes are in rem: the Aa button scales everything. Keep it that way.
 - The app never takes payment. 4411 does, by text message. Start: `ZONE PLATE`. Stop: `Q`.
 - For the street name, coordinates go to OpenStreetMap's Nominatim. Its public server and the public map tiles are for light use: switch to a paid provider before a real launch.
 
-`python3 tools/build-zones.py` rebuilds `data/zones.json` from government open data. Publishers, links, licences and dates are listed in `SRC` in that script and shown in the app under Find. Rerun it regularly: zones, hours and prices change. Ghent's hours and limits are typed into the script from the city's tariff page, as they are not in its open data. Blue disc rule: road code, art. 27.1.
+`python3 tools/build-zones.py` rebuilds `data/zones.json` from government open data. Publishers, links, licences and dates are listed in `SRC` in that script and shown in the app under Find. Rerun it regularly: zones, hours and prices change. Prices, hours and limits for Ghent, Liège, Mons and Namur, and the paid days for Antwerp, are typed into the script, as they are not in the open data. Ghent indexes its prices every February. Blue disc rule: road code, art. 27.1.
 
 Borders: bmesuere/belgium-topojson (CC0). Map: Leaflet (BSD-2), OpenStreetMap contributors (ODbL). Font: Overpass (OFL).

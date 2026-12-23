@@ -52,3 +52,39 @@ test('wrong codes are caught', () => {
   assert.equal(L.codeWarning(Z, 'ge0468', pos, gent), ''); assert.match(L.codeWarning(Z, 'GE9999', pos, gent), /not in Ghent/);
   assert.match(L.codeWarning(Z, 'GE0256', pos, gent), /km from your car/); assert.match(L.codeWarning(Z, 'GE0468', null, leuven), /Leuven/);
 });
+
+/* ---------- prices ---------- */
+const rule = (c, t) => Z.rules.find(r => r.c === c && r.p[0].t === t), eur = (r, when, m) => L.quote(r, when, m).eur;
+const G = t => rule('Ghent', t), D = (h, m = 0, d = 23, mo = 11) => new Date(2026, mo, d, h, m);
+test('Ghent prices follow the 2026 council regulation', () => {
+  assert.equal(eur(G('Red zone'), D(11), 60), 4.6); assert.equal(eur(G('Red zone'), D(11), 180), 13.8); assert.equal(L.quote(G('Red zone'), D(11), 240).over, 180);
+  assert.equal(eur(G('Red zone'), D(11), 20), 0); assert.equal(eur(G('Red zone'), D(20), 60), 2.2);
+  assert.equal(eur(G('Red zone'), D(18), 120), 6.8); // one day hour, one evening hour
+  assert.equal(eur(G('Green zone'), D(9), 180), 3.6); assert.equal(eur(G('Green zone'), D(9), 600), 4.2); // day ticket
+  assert.equal(eur(G('Yellow zone'), D(18), 120), 2.2); // paid until 19:00 only
+});
+test('Antwerp, Brussels, Namur, Mons, Liège: published steps', () => {
+  const a = rule('Antwerp', 'Red zone'), n = rule('Namur', 'Red zone'), l = rule('Liège', 'Paid parking'), m = rule('Mons', 'Orange zone');
+  assert.deepEqual([60, 120, 180].map(x => eur(a, D(11), x)), [2.6, 6.4, 12.8]);
+  assert.deepEqual([60, 120, 180, 240].map(x => eur(n, D(10), x)), [1, 3, 6, 9]);
+  assert.equal(eur(l, D(8), 600), 6); assert.equal(eur(l, D(12), 60), 1.5); assert.equal(L.quote(l, D(12), 60).paid, 30); assert.ok(!L.quote(l, D(12), 60).exact);
+  assert.deepEqual([120, 180].map(x => eur(m, D(10), x)), [0, 1.5]);
+  const b = Z.rules.find(r => r.c === 'Brussels' && r.p[0].t === 'Green zone' && !r.p[0].m); assert.equal(eur(b, D(9), 300), 13.6);
+  assert.deepEqual([L.quote(a, D(11), 90).eur, L.quote(a, D(11), 90).exact], [6.4, false]);
+});
+test('holidays count as Sunday', () => {
+  for (const [y, m, d] of [[2026, 4, 6], [2026, 5, 14], [2026, 5, 25], [2027, 3, 29], [2026, 12, 25], [2027, 5, 6]]) assert.ok(L.holiday(new Date(y, m - 1, d)), [y, m, d].join('-'));
+  assert.equal(L.holiday(D(1)), ''); assert.equal(L.holiday(new Date(2026, 6, 11), 'Namur'), '');
+  assert.equal(L.status(rule('Antwerp', 'Red zone'), D(11, 0, 25)).kind, 'freenow'); assert.equal(L.status(G('Red zone'), D(11, 0, 25)).kind, 'paid');
+  assert.equal(L.status(rule('Antwerp', 'Red zone'), D(23, 0, 24)).until, 'Saturday 9:00');
+});
+test('longer never costs less, and no price means no number', () => {
+  for (const r of Z.rules) for (const w of [wed, sun, D(17, 40)]) { let last = 0; for (const x of L.prices(r, w)) { assert.ok(x.eur >= last, r.c + r.p[0].t); last = x.eur; } }
+  assert.equal(eur(rule('La Louvière', 'Red zone'), wed, 60), null);
+});
+test('cards read cleanly at any time, and paid zones with prices show one', () => {
+  for (const r of Z.rules) for (const w of [wed, sun, D(3), D(18, 50), D(11, 0, 25)]) {
+    const c = L.card(r, w); assert.doesNotMatch(JSON.stringify(c.big + c.sub + c.tips), /undefined|null|NaN|\.\d{3}/); assert.ok(c.big && c.sub);
+    if (c.kind === 'paid') assert.match(c.big, /€|Free for \d/, r.c + JSON.stringify(r.p) + c.big);
+  }
+});

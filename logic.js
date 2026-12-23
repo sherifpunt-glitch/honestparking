@@ -82,29 +82,114 @@
   const DAY = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   const hours = w => w.map(([a, b, s, e]) => `${a === 1 && b === 7 ? 'every day' : a === b ? DAY[a] : `${DAY[a]} to ${DAY[b]}`} ${s === 0 && e === 1440 ? 'all day' : `${clock(s)} to ${clock(e)}`}`).join(', and ');
-  const span = m => m % 60 ? (m < 60 ? `${m} minutes` : `${m / 60} hours`) : `${m / 60} hour${m === 60 ? '' : 's'}`;
-  // What applies at a moment: { kind, part, until }. kind 'check' = the source gives no days, so never call it free.
+  // Join hours that touch, and say the days once: [[1,6,9-18],[1,6,18-21]] reads as Monday to Saturday 9:00 to 21:00.
+  function allHours(w) {
+    const days = new Map();
+    for (const [a, b, s, e] of [...w].sort((x, y) => x[0] - y[0] || x[2] - y[2])) { const k = a + '-' + b, l = days.get(k) || [], z = l[l.length - 1]; if (z && z[3] >= s) z[3] = Math.max(z[3], e); else l.push([a, b, s, e]); days.set(k, l); }
+    return [...days.values()].map(l => [hours([l[0]]), ...l.slice(1).map(x => `${clock(x[2])} to ${clock(x[3])}`)].join(' and ')).join(', and ');
+  }
+  const span = m => m % 60 ? (m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} hour${m < 120 ? '' : 's'} ${m % 60} minutes`) : `${m / 60} hour${m === 60 ? '' : 's'}`;
+  // Belgian public holidays. The city rules count them as a Sunday; Ghent and Antwerp add 11 July.
+  const holidays = {};
+  function holiday(d, city) {
+    const y = d.getFullYear(), k = `${d.getMonth() + 1}-${d.getDate()}`;
+    if (!holidays[y]) {
+      const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - e - c % 4) % 7, m = Math.floor((a + 11 * e + 22 * l) / 451), n = e + l - 7 * m + 114;
+      const move = x => { const t = new Date(y, Math.floor(n / 31) - 1, n % 31 + 1 + x); return `${t.getMonth() + 1}-${t.getDate()}`; }; // Easter plus x days
+      holidays[y] = { '1-1': 'New Year', [move(1)]: 'Easter Monday', '5-1': 'Labour Day', [move(39)]: 'Ascension Day', [move(50)]: 'Whit Monday', '7-21': 'the National Holiday', '8-15': 'Assumption Day', '11-1': "All Saints' Day", '11-11': 'Armistice Day', '12-25': 'Christmas Day' };
+    }
+    return holidays[y][k] || (k === '7-11' && (city === 'Ghent' || city === 'Antwerp') ? 'the Flemish holiday' : '');
+  }
+  const weekday = d => (d.getDay() + 6) % 7 + 1, dayFor = (rule, d) => holiday(d, rule.c) ? 7 : weekday(d);
+  const partAt = (rule, day, m) => rule.p.find(p => p.w && p.w.some(([a, b, s, e]) => day >= a && day <= b && m >= s && m < e));
+  // What applies at a moment: { kind, part, until, at }. kind 'check' = the source gives no days, so never call it free.
   function status(rule, when) {
     const p0 = rule.p[0];
     if (p0.k === 'free') return { kind: 'free', part: p0 };
     if (!p0.w) return { kind: 'check', part: p0 };
-    const at = (d, m) => rule.p.find(p => p.w && p.w.some(([a, b, s, e]) => d >= a && d <= b && m >= s && m < e));
-    const d0 = (when.getDay() + 6) % 7 + 1, m0 = when.getHours() * 60 + when.getMinutes(), now = at(d0, m0);
+    const m0 = when.getHours() * 60 + when.getMinutes(), now = partAt(rule, dayFor(rule, when), m0);
     if (now) return { kind: now.k, part: now };
-    for (let i = 0; i < 8; i++) {
-      const d = (d0 - 1 + i) % 7 + 1, starts = rule.p.flatMap(p => p.w || []).filter(([a, b, s]) => d >= a && d <= b && (i || s > m0)).map(w => w[2]);
-      if (starts.length) { const s = Math.min(...starts); return { kind: 'freenow', part: at(d, s), until: `${i === 0 ? '' : i === 1 ? 'tomorrow ' : DAY[d] + ' '}${clock(s)}` }; }
+    for (let i = 0; i < 12; i++) {
+      const date = new Date(when.getFullYear(), when.getMonth(), when.getDate() + i), d = dayFor(rule, date);
+      const starts = rule.p.flatMap(p => p.w || []).filter(([a, b, s]) => d >= a && d <= b && (i || s > m0)).map(w => w[2]);
+      if (starts.length) { const s = Math.min(...starts); date.setHours(0, s); return { kind: 'freenow', part: partAt(rule, d, s), at: +date, until: `${i === 0 ? '' : i === 1 ? 'tomorrow ' : DAY[weekday(date)] + ' '}${clock(s)}` }; }
     }
     return { kind: 'check', part: p0 };
   }
+  // Price of n paid minutes. exact is false when the source has no price for this length: then it is the next step up.
+  function cost(p, n) {
+    if (p.f && n <= p.f) return { eur: 0, exact: true, ticket: true };
+    if (!p.c) return null;
+    const { s = [], h, d, pm } = p.c, step = s.find(x => x[0] >= n), last = s[s.length - 1] || [0, 0]; let r;
+    if (step) r = { eur: step[1], exact: step[0] === n || !step[1] };
+    else if (h) { const u = (n - last[0]) / 60; r = { eur: last[1] + (pm ? u : Math.ceil(u)) * h, exact: pm || Number.isInteger(u) }; }
+    if (d && (!r || r.eur >= d)) r = { eur: d, exact: true, day: true };
+    return r ? { ...r, eur: Math.round(r.eur * 100) / 100 } : null;
+  }
+  // Price of a whole stay, minute by minute through the paid hours. eur is null when the source has no price for it.
+  // over = the longest stay that is broken, in minutes; paid = minutes that count.
+  function quote(rule, start, mins) {
+    const seen = new Map(), t = new Date(start), out = { eur: 0, exact: true, paid: 0, over: 0, closed: false, disc: false };
+    let day = -1, dn; const p0 = rule.p[0];
+    for (let i = 0; i < mins; i++) {
+      if (t.getDate() !== day) { day = t.getDate(); dn = dayFor(rule, t); }
+      const p = p0.w ? partAt(rule, dn, t.getHours() * 60 + t.getMinutes()) : p0;
+      if (p && p.k !== 'free') { const k = day + '/' + rule.p.indexOf(p), g = seen.get(k) || { p, n: 0 }; g.n++; seen.set(k, g); }
+      t.setTime(+t + 6e4);
+    }
+    for (const { p, n } of seen.values()) {
+      if (p.m && n > p.m) out.over = p.m;
+      if (p.k === 'closed') out.closed = true; else if (p.k === 'blue') out.disc = true;
+      else if (p.k === 'paid') { const c = cost(p, n); out.paid += n; if (!c) out.eur = null; else if (out.eur !== null) { out.eur = Math.round((out.eur + c.eur) * 100) / 100; out.exact = out.exact && c.exact; out.ticket = out.ticket || c.ticket; out.day = c.day; } }
+    }
+    return out;
+  }
+  // Rows for the price list, for someone who arrives at `start`.
+  function prices(rule, start) {
+    const rows = [30, 60, 120, 180, 240, 300, 480, 600].map(m => ({ mins: m, ...quote(rule, start, m) })).filter(r => r.paid && r.eur !== null && !r.over && !r.closed);
+    return rows.filter((r, i) => i < 5 || r.eur !== rows[i - 1].eur);
+  }
+  const money = e => `€${e.toFixed(2)}`;
+  // Everything the price card says about one place, in plain words. where = { rule, other } from parkingAt.
+  function card(rule, when) {
+    const st = status(rule, when), p = st.part, start = st.at || +when, hol = holiday(when, rule.c), o = { hue: rule.p[0].h, kind: st.kind, name: p.t, start, rows: [], tips: [] };
+    const max = p.m ? `You can stay ${span(p.m)} at most.` : '';
+    const paid = () => {
+      o.rows = prices(rule, start); const free = [...o.rows].reverse().find(r => r.eur === 0 && !r.ticket), hour = o.rows.find(r => r.mins === 60) || o.rows[0];
+      return free ? `Free for ${span(free.mins)}, if you register` : hour ? `${hour.exact ? '' : 'Up to '}${money(hour.eur)} for ${span(hour.mins)}` : '';
+    };
+    if (st.kind === 'free') { o.big = 'Free'; o.sub = 'You do not have to pay here.'; }
+    else if (st.kind === 'closed') { o.big = 'Do not park here'; o.sub = p.n || ''; }
+    else if (st.kind === 'check') {
+      o.big = p.k === 'blue' ? 'Free with a blue disc' : p.k === 'ticket' ? 'Free with a ticket' : p.k === 'closed' ? 'Do not park here' : 'You have to pay here';
+      o.sub = p.k === 'closed' ? p.n : p.k === 'paid' ? 'The city does not publish the price as open data. Look at the parking meter.' : 'The days and hours are on the sign.';
+    }
+    else if (st.kind === 'freenow') {
+      o.big = 'Free now'; o.sub = `Free until ${st.until}.`; const x = p.k === 'paid' ? paid() : '';
+      o.sub += p.k === 'paid' ? (x ? ` After that: ${x[0].toLowerCase() + x.slice(1)}.` : ' After that you pay.') : p.k === 'blue' ? ' After that you need your blue disc.' : p.k === 'closed' ? ' After that you may not park here.' : ' After that you need a free ticket.';
+    }
+    else if (st.kind === 'blue') { o.big = 'Free with a blue disc'; o.sub = 'Put your parking disc behind the windscreen.'; }
+    else if (st.kind === 'ticket') { o.big = `Free for ${span(p.m)}`; o.sub = p.n || 'Take a free ticket at the meter.'; }
+    else { o.big = paid() || 'You have to pay here'; o.sub = /^Free/.test(o.big) ? 'After that you pay.' : 'You have to pay now.'; if (!o.rows.length) o.sub += ' The price is on the meter.'; }
+    if (p.k !== 'closed') { if (max) o.tips.push(max); if (p.k === 'paid' && p.f) o.tips.push(`Only staying ${span(p.f)}? That is free, but you still need a ticket.`); }
+    for (const q of rule.p) if (q !== p && q.k === 'paid' && q.c && q.w && (q.t !== p.t || q.w[0][2] !== p.w[0][2])) { const c = cost(q, 60); if (c) o.tips.push(`Other price ${hours(q.w)}: ${money(c.eur)} for 1 hour.`); }
+    if (p.w && p.k !== 'closed') o.tips.push(`${p.k === 'paid' ? 'You pay' : 'This applies'} ${allHours(rule.p.filter(q => q.k === p.k && q.w).flatMap(q => q.w))}. Outside these hours it is free.`);
+    if (p.n && o.sub !== p.n && p.k !== 'closed') o.tips.push(p.n);
+    if (rule.ev) o.tips.push('Other rules can apply during events.');
+    if (hol) o.tips.push(`Today is ${hol}. We count it as a Sunday, so check the sign.`);
+    if (p.x) o.tips.push(`Not paid, no disc or too long: ${p.x}.`);
+    return o;
+  }
   function describe(rule) {
-    return rule.p.map(p => [p.w && `${p.k === 'blue' ? 'Disc needed' : p.k === 'closed' ? 'Applies' : p.k === 'ticket' ? 'Ticket needed' : 'Paid'} ${hours(p.w)}.`, p.m && !/Longest stay:/.test(p.n || '') && `Longest stay ${span(p.m)}.`, p.k === 'paid' && p.f && `First ${p.f} minutes free.`, p.e && `Price: ${p.e}.`, p.x && `Penalty ${p.x}.`, p.n].filter(Boolean).join(' ')).filter((t, i, a) => a.indexOf(t) === i).map((t, i, a) => a.length > 1 && rule.p[i] ? `${rule.p[i].t}: ${t}` : t).join(' ') + (rule.ev ? ' Extra event parking rules can apply here.' : '');
+    return rule.p.map(p => [p.w && `${p.k === 'blue' ? 'Disc needed' : p.k === 'closed' ? 'Applies' : p.k === 'ticket' ? 'Ticket needed' : 'Paid'} ${allHours(p.w)}.`, p.m && `Longest stay ${span(p.m)}.`, p.n].filter(Boolean).join(' ')).filter((t, i, a) => a.indexOf(t) === i).map((t, i, a) => a.length > 1 && rule.p[i] ? `${rule.p[i].t}: ${t}` : t).join(' ') + (rule.ev ? ' Extra event parking rules can apply here.' : '');
   }
   // What the official data says about a spot, plus different rules close enough to be confused with.
-  function parkingAt(z, pos) {
+  function parkingAt(z, pos, wide = 0) {
     const reach = Math.min(Math.max(pos.acc || 0, 25), 150), all = within(z, pos, reach), hit = all.find(o => o.metres <= (o.s.type === 'area' ? 0 : o.s.type === 'line' ? 15 : 30));
     const rule = hit ? hit.s.rule : null, name = r => r.p[0].t;
-    return { rule, other: [...new Set(all.map(o => o.s.rule).filter(r => r !== rule && (!rule || name(r) !== name(rule) || describe(r) !== describe(rule))).map(name))],
+    // Parking strips are often drawn beside the road: when you are between them, `near` is the closest one.
+    const close = rule ? null : all[0] || (wide && within(z, pos, wide)[0]), near = close ? close.s.rule : null;
+    return { rule, near, other: [...new Set(all.map(o => o.s.rule).filter(r => r !== rule && (!rule || name(r) !== name(rule) || describe(r) !== describe(rule))).map(name))],
       meters: z.meters.filter(m => Math.abs(m[0] - pos.lat) < .005 && Math.abs(m[1] - pos.lon) < .005).map(m => ({ lat: m[0], lon: m[1], code: m[2], z: m[3], address: m[4], metres: distance(pos, { lat: m[0], lon: m[1] }) })).filter(m => m.metres <= 250).sort((a, b) => a.metres - b.metres) };
   }
   // Nearest places to park. want: 'free' (free now), 'blue' or 'site' (park and ride, carpool).
@@ -133,6 +218,6 @@
       `SUMMARY:Back at the car: ${showPlate(s.plate)}`, s.kind === 'paid' ? 'DESCRIPTION:Text Q to 4411 to stop paying.' : 'DESCRIPTION:Your parking disc runs out.',
       'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', 'DESCRIPTION:Parking ends in 10 minutes', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   }
-  const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, discTime, knownCodes, ics, loadZones, status, describe, parkingAt, find, codeWarning, span };
+  const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

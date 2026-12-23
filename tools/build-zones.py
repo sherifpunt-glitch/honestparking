@@ -30,8 +30,9 @@ def rule(city, src, parts, ev=0):
     r = {'c': city, 's': src, 'p': parts, **({'ev': 1} if ev else {})}; k = json.dumps(r, sort_keys=True)
     if k not in key: key[k] = len(rules); rules.append(r)
     return key[k]
-def part(kind, hue, title, w=None, max=None, free=None, price=None, fine=None, note=None):
-    return {k: v for k, v in dict(k=kind, h=hue, t=title, w=w, m=max, f=free, e=price, x=fine, n=note).items() if v not in (None, '', 0)}
+def part(kind, hue, title, w=None, max=None, free=None, cost=None, fine=None, note=None):
+    # cost: s = [[minutes, total euro], ...], h = euro per hour after the last step, d = day price, pm = billed per minute. free = length of the free ticket.
+    return {k: v for k, v in dict(k=kind, h=hue, t=title, w=w, m=max, f=free, c=cost, x=fine, n=note).items() if v not in (None, '', 0)}
 def enc(ring):  # 1e-5 degrees, delta coded
     out, px, py = [], 0, 0
     for x, y, *_ in ring:
@@ -60,9 +61,8 @@ def bpart(p):
     name = p['typreg_nameeng'] if p['typreg_nameeng'] != '-' else 'Restricted zone'; low = name.lower()
     hue = next((h for h in HUES if h in low), 'grey'); kind = 'blue' if 'blue' in low else 'paid' if p['type_nameeng'].startswith('Payable') else 'closed'
     a, b = WD[p['startday_nameeng']], WD[p['endday_nameeng']]
-    steps = [(t, num(p[c])) for t, c in (('30 min', 'charge30'), ('1 h', 'charge60'), ('2 h', 'charge120'), ('3 h', 'charge180'), ('4 h', 'charge240'))]
-    price = ', '.join(f'{t} €{v:.2f}' for t, v in steps if v) if kind == 'paid' else None
-    if price and num(p['chargeextra']): price += f", then €{num(p['chargeextra']):.2f} per hour"
+    steps = [[t, num(p[c])] for t, c in ((30, 'charge30'), (60, 'charge60'), (120, 'charge120'), (180, 'charge180'), (240, 'charge240')) if num(p[c])]
+    price = {'s': steps, **({'h': num(p['chargeextra'])} if num(p['chargeextra']) else {})} if kind == 'paid' and steps else None
     mx, fr, fine = num(p['maxtime']), num(p['freetime']), num(p['fee'])
     title = re.sub(r' \((week|weekend)\)', '', name).replace('« Resident reserved » zone', 'Residents only')
     return part(kind, hue, title, [[a, b, mins(p['starthour']), mins(p['endhour'])]], mx and int(mx), fr and int(fr), price, fine and f'€{fine:g}', 'Reserved for permit holders.' if kind == 'closed' and 'Resident' in name else 'Reserved, not for ordinary cars.' if kind == 'closed' else None)
@@ -73,15 +73,21 @@ for code, fs in by.items():
     else: ri = rule('Brussels', 'bru', [bpart(f['properties']) for f in fs if f['properties']['type_validity'] != 'event-based'], any(f['properties']['type_validity'] == 'event-based' for f in fs))
     add(ri, fs[0]['geometry'])
 
-# Ghent: outlines from open data; days, hours and limits from the city's tariff page.
-G = {'Rode': ('red', [[1, 7, 540, 1380]], 180, 'Longest stay counts from 9:00 to 19:00.'), 'Oranje': ('orange', [[1, 7, 540, 1380]], 300, 'Longest stay counts from 9:00 to 19:00.'), 'Gele': ('yellow', [[1, 6, 540, 1140]], 300, None), 'Groene': ('green', [[1, 6, 540, 1140]], None, None)}
+# Ghent: outlines from open data; prices, hours and limits from the council regulation in force since 1 April 2026 (art. 6 and 18):
+# https://apidg.gent.be/supporting/dss-public/v1/sharedfiles/dbe32448-c033-4421-9870-8d8be70eee41
+D, E = [[1, 7, 540, 1140]], [[1, 7, 1140, 1380]]; SHOP = 'In some shopping streets the longest stay is 3 hours.'
+gp = lambda h, w, m, eur, free, note=None, day=None, t='': part('paid', h, h.capitalize() + ' zone' + t, w, m, free, {'h': eur, 'pm': 1, **({'d': day} if day else {})}, '€48', note)
+G = {'Rode': [gp('red', D, 180, 4.6, 20), gp('red', E, None, 2.2, 20, t=', evening')], 'Oranje': [gp('orange', D, 300, 2.2, 20, SHOP), gp('orange', E, 240, 1.8, 20, t=', evening')],
+     'Gele': [gp('yellow', [[1, 6, 540, 1140]], 300, 2.2, 20)], 'Groene': [gp('green', [[1, 6, 540, 1140]], None, 1.2, 30, SHOP + ' There is no day ticket there.', 4.2)]}
 for f in get('gent', GENT + 'parkeertariefzones-gent/exports/geojson')['features']:
     p = f['properties']; z = p['zone'].split()[0]
-    if z == 'Blauwe': pt = part('blue', 'blue', 'Blue zone', [[1, {'zondag': 7, 'vrijdag': 5, 'zaterdag': 6}[p['subzone'].split()[-1].lower()], 540, 1080]], 120)
-    else: h, w, m, n = G[z]; pt = part('paid', h, h.capitalize() + ' zone', w, m, note=n)
-    add(rule('Ghent', 'gent', [pt]), f['geometry'])
+    if z == 'Blauwe': pt = [part('blue', 'blue', 'Blue zone', [[1, {'zondag': 7, 'vrijdag': 5, 'zaterdag': 6}[p['subzone'].split()[-1].lower()], 540, 1080]], 120, fine='€48')]
+    else: pt = G[z]
+    add(rule('Ghent', 'gent', pt), f['geometry'])
 
-# Antwerp: the city gives hours but, for paid zones, no days.
+# Antwerp: prices and hours from the city's data. They equal the 2026-2031 council regulation plus 21% VAT.
+# Days: antwerpen.be says free on Sundays, public holidays and 11 July, except in the event zones (shaded).
+euro = lambda t: [float(a + '.' + b) for a, b in re.findall(r'(\d+),(\d\d)', t or '')]
 for f in get('ant', 'https://geodata.antwerpen.be/arcgissql/rest/services/P_Portal/portal_publiek3/MapServer/212/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&geometryPrecision=6')['features']:
     p = f['properties']; c = p['TARIEFKLEUR_en']
     if p['Status'] != 'actief' or not c: continue
@@ -92,29 +98,29 @@ for f in get('ant', 'https://geodata.antwerpen.be/arcgissql/rest/services/P_Port
         w = {'Mon-Sat 9am-7pm': [[1, 6, 540, 1140]], 'Mon-Sat 9am-6pm': [[1, 6, 540, 1080]], 'Mon-Fri 6pm-12pm / Sat-Sun & PH 9am-12pm': [[1, 5, 1080, 1440], [6, 7, 540, 1440]]}[hrs]; pt = part('blue', 'blue', 'Blue zone', w, m)
     elif 'permit' in low: pt = part('closed', 'grey', 'Permit holders only', note='Reserved for permit holders.')
     else:
-        first = p['Starttarief_en']; more = (p['Extra_SNA_en'] or '').strip(); a, b = re.match(r'(\d+)-(\d+)', hrs).groups()
-        price = first if first.startswith('2 hours') else f'first hour {first}'
-        if 'Shop' in c: price = f'{first} for 30 minutes'
-        elif more: price += (', ' + more if more[0].isdigit() else f', then {more}')
-        if p['Dagticket_en'].startswith('€'): price += f", day ticket {p['Dagticket_en']}"
-        price = re.sub(r'€ (\d+),(\d\d)', r'€\1.\2', price).replace(' / hour', ' per hour')
-        pt = part('paid', hue, 'Shop & Go' if 'Shop' in c else c + ' zone', None, m, price=price, note=f'Hours {int(a)}:00 to {int(b)}:00. The city data does not list the days.' + (f' Longest stay: {stay}.' if 'mo-fr' in stay else ''))
+        first, more = euro(p['Starttarief_en']), euro(p['Extra_SNA_en']); a, b = re.match(r'(\d+)-(\d+)', hrs).groups(); event = 'shaded' in low; two = p['Starttarief_en'].startswith('2 hours')
+        cost = {'s': [[120, 0]], 'h': more[0]} if two else {'s': [[30, first[0]]]} if 'Shop' in c else {'s': [[60, first[0]], [120, round(first[0] + more[0], 2)], [180, round(first[0] + sum(more), 2)]]} if len(more) == 2 else {'s': [[60, first[0]]], 'h': more[0]}
+        if p['Dagticket_en'].startswith('€'): cost['d'] = euro(p['Dagticket_en'])[0]
+        note = ' '.join(filter(None, ['Register your plate, also for the 2 free hours. They count once a day.' if two else '', 'Around events you may stay 2 hours at most. Look at the sign.' if event else '']))
+        pt = part('paid', hue, 'Shop & Go' if 'Shop' in c else c.replace('shaded', 'event') + ' zone', [[1, 7 if event else 6, int(a) * 60, int(b) * 60]], None if event else m, None if two or 'Shop' in c else 10, cost, note=note)
     add(rule('Antwerp', 'ant', [pt]), f['geometry'])
 
-# Namur
+# Namur. Prices: https://www.namur.be/fr/ma-ville/mobilite/mobilite/stationnement/voiture/visiteur-client-centre-ville
 for f in get('nam', NAM + 'namur-mobilite-zones-stationnement/exports/geojson')['features']:
     p = f['properties']; a, b = re.search(r'de (\d+h\d*) à (\d+h\d*)', p['periode']).groups(); t = lambda s: int(s.split('h')[0]) * 60 + int(s.split('h')[1] or 0); w = [[1, 6, t(a), t(b)]]
     fine = '€' + re.match(r'(\d+)EUR', p['redevance'])[1] + ' a day'; d = p['duree']; mm = re.search(r'(\d+) ?(h|min)', d); m = int(mm[1]) * (60 if mm[2] == 'h' else 1)
     pt = {'Bleue': lambda: part('blue', 'blue', 'Blue zone', w, m, fine=fine), 'Mauve': lambda: part('ticket', 'purple', 'Free for 30 minutes', w, 30, fine=fine, note='Take a free ticket at the meter, or start a mobile session. Twice a day, one hour apart.'),
-          'Rouge': lambda: part('paid', 'red', 'Red zone', w, m, price='4 h €9.00', fine=fine), 'Verte': lambda: part('paid', 'green', 'Green zone', w, m, 30, '4 h €3.00', fine, 'The free 30 minutes need a ticket from the meter.')}[p['zone']]()
+          'Rouge': lambda: part('paid', 'red', 'Red zone', w, m, 30, {'s': [[60, 1], [120, 3], [180, 6], [240, 9]]}, fine), 'Verte': lambda: part('paid', 'green', 'Green zone', w, m, 30, {'h': .75}, fine)}[p['zone']]()
     add(rule('Namur', 'nam', [pt]), f['geometry'])
 
-# Mons and La Louvière are drawn as street lines.
+# Mons and La Louvière are drawn as street lines. Mons prices, hours and fine: council regulation 2026-2031, art. 2.
+# https://www.deliberations.be/mons/publications/reglement-taxe-sur-le-stationnement-en-voirie-exercices-2026-a-2031-1
 def addline(ri, g):
     for l in ([g['coordinates']] if g['type'] == 'LineString' else g['coordinates']): lines.append([ri, enc(l)])
 C = {'Orange': 'orange', 'Jaune': 'yellow', 'Verte': 'green', 'Rouge': 'red'}
+MW = [[1, 6, 540, 1020]]; MP = {'Orange': 1.5, 'Jaune': 1, 'Verte': 2, 'Rouge': 1}
 for f in get('mons', ODWB + 'stationnement-en-zones-payantes-a-mons/exports/geojson')['features']:
-    z = f['properties']['zones']; addline(rule('Mons', 'mons', [part('blue', 'blue', 'Blue zone') if z == 'Bleue' else part('paid', C[z], C[z].capitalize() + ' zone')]), f['geometry'])
+    z = f['properties']['zones']; addline(rule('Mons', 'mons', [part('blue', 'blue', 'Blue zone', MW, fine='€30') if z == 'Bleue' else part('paid', C[z], C[z].capitalize() + ' zone', MW, 180, cost={'s': [[120, 0], [180, MP[z]]]}, fine='€30 a day', note='Register your plate at the meter or by text, also for the 2 free hours. They count once a day, for all zones together.')]), f['geometry'])
 for f in get('lal', ODWB + 'parkings-pour-voitures-en-voirie-la-louviere/exports/geojson')['features']:
     p = f['properties']; l = p['layer']; dm = re.match(r'(\d+) (min|heure)', p['duree_maximale'] or ''); m = int(dm[1]) * (60 if dm[2] == 'heure' else 1) if dm else None
     if l.startswith('Zone bleue') and p['couleur'] == 'bleue': pt = part('blue', 'blue', 'Blue zone', None, m)
@@ -124,8 +130,9 @@ for f in get('lal', ODWB + 'parkings-pour-voitures-en-voirie-la-louviere/exports
     else: continue
     addline(rule('La Louvière', 'lal', [pt]), f['geometry'])
 
-# Liège: 80 000 single spaces, grouped per street in cells of about 50 m.
-L = {'Gratuit': part('free', 'free', 'Free parking'), 'Gratuit avec disque': part('blue', 'blue', 'Free with a disc'), 'Payant': part('paid', 'red', 'Paid parking'), 'Riverains': part('closed', 'grey', 'Residents only', note='Reserved for permit holders.')}
+# Liège: 80 000 single spaces, grouped per street in cells of about 50 m. Price: council regulation 2026-2031, art. 7 and 13. Hours: the city's meter data (horodateurs0).
+# https://www.deliberations.be/liege/publications/reglement-relatif-a-la-redevance-sur-le-stationnement-2026-2031
+L = {'Gratuit': part('free', 'free', 'Free parking'), 'Gratuit avec disque': part('blue', 'blue', 'Free with a disc'), 'Payant': part('paid', 'red', 'Paid parking', [[1, 6, 480, 750], [1, 6, 810, 1080]], None, 15, {'h': 1.5, 'd': 6}, '€40'), 'Riverains': part('closed', 'grey', 'Residents only', note='Reserved for permit holders.')}
 cells = collections.defaultdict(list)
 q = urllib.parse.urlencode({'where': 'type in ("Gratuit","Gratuit avec disque","Payant","Riverains")', 'select': 'geo_point_2d,type,zone_name,street_name'})
 for m in get('liege', ODWB + 'plan_stationnement_points/exports/json?' + q):
