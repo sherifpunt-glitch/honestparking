@@ -102,3 +102,5 @@ ul{list-style:none;margin:0 0 12px;padding:0}li{display:flex;flex-wrap:wrap;gap:
 #hand .sms{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-bottom:10px}#hand .sms span{flex:1 0 100%}#hand .sms b{flex:1 0 auto;max-width:100%}#sms-box[hidden],#sms-open[hidden]{display:none}
 #sms-copy{margin-top:12px}.next{margin-top:26px;min-height:64px;border-radius:32px;font-size:1.1875rem;background:var(--brand);border-color:var(--brand);color:#fff}
 :root[data-size="2"] #v-active .dial{width:236px}:root[data-size="2"] #v-active .mid{inset:12%}
+
+.changed{margin:0;padding:12px 20px;font-weight:700;border-top:1px solid var(--hair)}.theft a{display:inline-block;padding:10px 20px 14px}#results em{display:block;font-style:normal;font-weight:700;color:#1f7a45}#results small{display:block}@media(prefers-color-scheme:dark){#results em{color:#7fd6a0}}

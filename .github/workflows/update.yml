@@ -1,0 +1,39 @@
+# Every night: fetch the cities' open data again, check it, and publish what changed.
+# If a check fails nothing is published, and GitHub emails the owner of the repository.
+name: Update parking data
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/update.yml', 'tools/build-zones.py', 'tools/build-meters.py', 'tools/build-parks.py', 'tools/check-update.js']
+permissions:
+  contents: write
+  pages: write
+concurrency: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: Zones, prices and hours
+        run: python3 tools/build-zones.py || (sleep 120 && python3 tools/build-zones.py)
+      - name: Meters
+        run: python3 tools/build-meters.py || (sleep 60 && python3 tools/build-meters.py)
+      - name: Car parks and police counts
+        run: python3 tools/build-parks.py
+      - name: Check, and list the changes
+        run: node tools/check-update.js
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          git add data
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Daily parking data check $(date -u +%F)"
+          git pull --rebase -q origin main && git push -q origin HEAD:main
+          gh api -X POST "repos/${{ github.repository }}/pages/builds"

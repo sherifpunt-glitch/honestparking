@@ -15,6 +15,12 @@ Street parking helper for Belgium: detects the municipality, makes the driver co
 - The app never takes payment. The driver picks a 4411 text (start `ZONE PLATE`, stop `Q`), a parking app or the meter, and confirms it worked. What each city accepts is in `PAY` in `logic.js`, with sources: check it now and then.
 - For the street name, coordinates go to OpenStreetMap's Nominatim. Its public server and the public map tiles are for light use: switch to a paid provider before a real launch.
 
-`python3 tools/build-zones.py` rebuilds `data/zones.json` from government open data. Publishers, links, licences and dates are listed in `SRC` in that script and shown in the app under Find. Rerun it regularly: zones, hours and prices change. Prices, hours and limits for Ghent, Liège, Mons and Namur, and the paid days for Antwerp, are typed into the script, as they are not in the open data. Ghent indexes its prices every February. Blue disc rule: road code, art. 27.1.
+`python3 tools/build-zones.py` rebuilds `data/zones.json` from government open data. Publishers, links, licences and dates are listed in `SRC` in that script and shown in the app under Find. `.github/workflows/update.yml` does this every night. Prices, hours and limits for Ghent, Liège, Mons and Namur, and the paid days for Antwerp, are typed into the script, as they are not in the open data. Ghent indexes its prices every February. Blue disc rule: road code, art. 27.1.
 
 Borders: bmesuere/belgium-topojson (CC0). Map: Leaflet (BSD-2), OpenStreetMap contributors (ODbL). Font: Overpass (OFL).
+
+## Nightly update
+
+`.github/workflows/update.yml` rebuilds zones, meters and car parks, then `tools/check-update.js` compares them with the published files. It stops (and GitHub emails the owner) when a city's data suddenly shrinks or a rule cannot be shown. Otherwise it writes `data/changes.json`, which the app uses to say "Changed here on ...", and publishes. Not automatic: the prices, hours and limits typed into `build-zones.py`, and the street register.
+
+Car parks: `tools/build-parks.py` merges city lists with those of Q-Park, Indigo and Interparking. Their files on transportdata.be state no licence. Safety: only Ghent publishes thefts from cars per neighbourhood. The app shows the count and never calls a place safe. Google reviews may not be copied, so the app only links to them.

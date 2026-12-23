@@ -298,6 +298,6 @@
     if (!all.length || !(n > 0)) return null;
     const cost = h => Math.abs(v(h) - n) + ((v(h) - n) % 2 ? 6 : 0); return { ...all.reduce((a, b) => cost(b) < cost(a) ? b : a), exact: false };
   }
-  const api = { fold, loadStreets, streetLabel, findStreets, findTowns, houses, house, loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, payWays, appLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
+  const api = { nearest, inside, fold, loadStreets, streetLabel, findStreets, findTowns, houses, house, loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, payWays, appLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

@@ -147,3 +147,17 @@ test('meters: numbers sit in their own town, and only confirmed ones are offered
   for (const x of m) { const r = L.locate(towns, x[0], x[1], 200); assert.ok([r.town, ...r.others.map(o => o.town)].some(t => t && (t.nl === x[6] || t.region === '04000' && x[6] === 'Brussel')), x.join()); if (x[7]) assert.equal(x[6], 'Brussel'); }
   const z = { ...Z, meters: [...Z.meters, ...m] }; assert.ok(L.parkingAt(z, { lat: 50.85202, lon: 4.36729, acc: 0 }).meters[0].pay); assert.ok(!L.parkingAt(z, { lat: 50.6388, lon: 5.576, acc: 0 }).meters[0].pay);
 });
+
+test('daily check: a zone that changes colour is reported, broken data is refused', () => {
+  const { changes, broken } = require('../tools/check-update.js'), a = require('../data/zones.json'), b = structuredClone(a);
+  assert.deepEqual(changes(a, a, '2027-01-01'), []); assert.equal(broken(a, a), '');
+  const g = a.areas.findIndex(x => a.rules[x[0]].s === 'gent' && a.rules[x[0]].p[0].k === 'paid'), blue = a.rules.findIndex(r => r.s === 'gent' && r.p[0].k === 'blue'), was = a.rules[a.areas[g][0]].p[0].t;
+  b.areas[g][0] = blue; const c = changes(a, b, '2027-01-01');
+  assert.ok(c.some(x => x[2] === was && x[3] === a.rules[blue].p[0].t), JSON.stringify(c));
+  b.areas = b.areas.filter(x => a.rules[x[0]].s !== 'bru'); assert.match(broken(a, b), /^bru went from/);
+});
+test('car parks lie in Belgium and Ghent has police counts per neighbourhood', () => {
+  const d = require('../data/parks.json'); assert.ok(d.parks.length > 250);
+  const out = d.parks.filter(p => !L.locate(towns, p.y, p.x).town); assert.ok(out.length < 3, JSON.stringify(out));
+  assert.ok(d.gent.hoods.find(h => L.inside(h[2], 3.7225, 51.0538))[1] > 20); assert.ok(d.gent.hoods.length >= 25);
+});
