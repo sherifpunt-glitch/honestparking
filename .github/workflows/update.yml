@@ -1,5 +1,6 @@
 # Every night: fetch the cities' open data again, check it, and publish what changed.
-# If a check fails nothing is published, and GitHub emails the owner of the repository.
+# If a check fails nothing is published. If a city does not answer, its last good data stays, the rest is published,
+# and the run still ends as failed, so that GitHub emails the owner of the repository.
 name: Update parking data
 on:
   schedule:
@@ -22,9 +23,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - name: Zones, prices and hours
-        run: python3 tools/build-zones.py || (sleep 120 && python3 tools/build-zones.py)
+        run: |
+          python3 tools/build-zones.py || (sleep 240 && python3 tools/build-zones.py) && exit 0
+          git checkout -- data; echo "KEPT=zones" >> "$GITHUB_ENV"; echo "::warning::A city did not answer: the last good zones stay."
       - name: Meters
-        run: python3 tools/build-meters.py || (sleep 60 && python3 tools/build-meters.py)
+        run: |
+          python3 tools/build-meters.py || (sleep 90 && python3 tools/build-meters.py) && exit 0
+          git checkout -- data/meters.json; echo "KEPT=${KEPT} meters" >> "$GITHUB_ENV"; echo "::warning::A city did not answer: the last good meters stay."
       - name: Car parks and police counts
         run: python3 tools/build-parks.py
       - name: Charging points
@@ -39,3 +44,6 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Daily parking data check $(date -u +%F)"
           git pull --rebase -q origin main && git push -q origin HEAD:main
           gh api -X POST "repos/${{ github.repository }}/pages/builds"
+      - name: Tell the owner if something was kept
+        if: env.KEPT != ''
+        run: echo "Not refreshed today - ${KEPT}" && exit 1

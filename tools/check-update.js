@@ -43,6 +43,6 @@ if (require.main === module) {
   }
   const before = was('data/changes.json') || { list: [] }, fresh = a ? changes(a, b, date) : [], limit = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const list = [...fresh, ...before.list.filter(c => c[4] >= limit)].slice(0, 3000);
-  fs.writeFileSync(path.join(root, 'data/changes.json'), JSON.stringify({ checked: date, list }));
+  fs.writeFileSync(path.join(root, 'data/changes.json'), JSON.stringify({ checked: /zones/.test(process.env.KEPT || '') ? before.checked : date, list }));
   console.log(`Checked ${date}: ${fresh.length} places changed`); for (const c of fresh.slice(0, 20)) console.log(' ', c.join(' | '));
 }
