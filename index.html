@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parkcheck Belgium</title>
+<meta name="claude:search" content="A street parking app for Belgium, similar in purpose to EasyPark. It finds which municipality the car is in, asks the driver to confirm the place, zone code and licence plate, then prepares the 4411 text message and runs a countdown. A Find tab maps free streets, blue zones and park-and-ride sites from Belgian government data. Blue sign-style interface with a map and saved plates.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a4da3">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="6" fill="#fff"/><path d="M13 32V8h9a7.5 7.5 0 0 1 0 15h-9" fill="none" stroke="#0a4da3" stroke-width="5.5"/></svg>Parkcheck</h1>
+  <nav aria-label="Main"><button id="nav-park" data-view="park">Park</button><button id="nav-find" data-view="find">Find</button><button id="nav-plates" data-view="plates">Plates</button><button id="nav-history" data-view="history">History</button></nav>
+</header>
+<main>
+  <div id="map" role="application" aria-label="Map of where your car is"></div>
+  <div id="panel">
+    <section id="v-where">
+      <p id="where-lead" class="lead">Are you parked here?</p>
+      <h2 id="town">Where is your car?</h2>
+      <p id="street"></p>
+      <p id="where-note" role="status"></p>
+      <button id="yes" class="go" hidden>Yes, my car is here</button>
+      <button id="find" class="go">Find my location</button>
+      <label for="search">Somewhere else? Pick the town, or drag the pin</label>
+      <input id="search" list="towns" placeholder="Type a town or commune" autocomplete="off">
+      <datalist id="towns"></datalist>
+    </section>
+
+    <section id="v-zone" hidden>
+      <button class="back" data-step="where">Change location</button>
+      <h2>What does the sign say?</h2>
+      <div id="info" hidden><b id="info-t"></b><span id="info-d"></span><small id="info-s"></small></div>
+      <div class="seg" role="group" aria-label="Type of parking"><button id="k-paid" data-kind="paid">Paid parking</button><button id="k-blue" data-kind="blue">Blue disc</button><button id="k-free" data-kind="free">Free</button></div>
+      <div id="paid-only">
+        <label for="zone">Zone code, from the parking meter</label>
+        <input id="zone" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="As printed on the meter">
+        <div id="known" class="chips"></div>
+      </div>
+      <p id="blue-only" class="note">Free with a parking disc. Check on the sign how long you may stay and on which days the disc applies.</p>
+      <p id="free-only" class="note">Nothing to pay. The app remembers where your car is and reminds you when you want.</p>
+      <label for="plate">Licence plate</label>
+      <div class="row"><select id="plate"></select><button id="add-plate" class="quiet">Add plate</button></div>
+      <label for="mins" id="mins-label">How long are you staying?</label>
+      <div id="quick" class="chips"></div>
+      <div class="row"><input id="mins" type="number" inputmode="numeric" min="5" max="1440" step="5"><span>minutes</span></div>
+      <p id="zone-err" class="err" role="alert"></p>
+      <button id="review" class="go">Check everything</button>
+    </section>
+
+    <section id="v-review" hidden>
+      <button class="back" data-step="zone">Change details</button>
+      <h2>One last look</h2>
+      <p>Hold this next to the sign and your plate. One wrong letter can mean a fine even though you paid.</p>
+      <div id="checks"></div>
+      <p id="review-warn" class="warn" role="alert" hidden></p>
+      <p id="review-note" class="note"></p>
+      <button id="start" class="go"></button>
+    </section>
+
+    <section id="v-sent" hidden>
+      <h2 id="sent-title">Did 4411 confirm?</h2>
+      <p id="sent-text"></p>
+      <div class="sms"><b id="sms-body"></b><span>to 4411</span></div>
+      <div class="row"><a id="sms-open" class="btn">Open the text message</a><button id="sms-copy" class="quiet">Copy text</button></div>
+      <button id="confirmed" class="go">Yes, 4411 confirmed</button>
+      <button id="cancel" class="quiet"></button>
+      <p class="note">Texting 4411 needs a Belgian mobile number and costs €0.15 per message sent or received. No reply? Pay at the meter.</p>
+    </section>
+
+    <section id="v-active" hidden>
+      <p class="lead" id="act-lead"></p>
+      <h2 id="count" aria-live="off"></h2>
+      <div class="bar"><i id="fill"></i></div>
+      <p id="act-text"></p>
+      <div class="plate" id="act-plate"></div>
+      <button id="stop" class="go"></button>
+      <div class="row"><button id="plus" class="quiet">Move reminder 15 min later</button><a id="walk" class="btn quiet" target="_blank" rel="noopener">Directions to my car</a></div>
+      <button id="ics" class="quiet">Add a phone calendar alarm</button>
+      <p id="act-note" class="note"></p>
+    </section>
+
+    <section id="v-find" hidden>
+      <h2>Free and blue parking</h2>
+      <div class="seg want" role="group" aria-label="What are you looking for"><button id="w-free" data-want="free">Free now</button><button id="w-blue" data-want="blue">Blue zone</button><button id="w-site" data-want="site">P+R, carpool</button></div>
+      <p id="zoom-hint" class="warn" hidden>Zoom in on the map to see the streets in colour.</p>
+      <p class="key"><span><i style="--z:#00a08a"></i>Free now</span> <span><i style="--z:#1f6bd0"></i>Disc</span> <span><i style="--z:#d3142f"></i>Paid</span> <span><i style="--z:#ef7d00"></i>Check days</span> <span><i style="--z:#6b7480"></i>Not allowed</span></p>
+      <button id="find-me" class="quiet">Search around me</button>
+      <p id="find-where" class="note"></p>
+      <p id="find-gap" class="gap"></p>
+      <ul id="results"></ul>
+      <p class="note">The sign on the street always counts. Public holidays and temporary signs are not in this data. Tap the map for the rules of any street.</p>
+      <details><summary>Official sources and dates</summary><ul id="sources"></ul></details>
+    </section>
+
+    <section id="v-plates" hidden>
+      <h2>Your plates</h2>
+      <ul id="plate-list"></ul>
+      <form id="plate-form">
+        <label for="p-num">Licence plate</label>
+        <input id="p-num" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1-ABC-234">
+        <label for="p-name">Name (optional)</label>
+        <input id="p-name" maxlength="24" autocomplete="off" placeholder="Family car">
+        <p id="p-err" class="err" role="alert"></p>
+        <button class="go" id="p-save">Save plate</button>
+        <button type="button" class="quiet" id="p-cancel" hidden>Cancel</button>
+      </form>
+      <p class="note">Plates and history stay on this device. </p>
+    </section>
+
+    <section id="v-history" hidden>
+      <h2>Past parking</h2>
+      <ul id="hist"></ul>
+      <button id="clear" class="quiet">Clear history</button>
+    </section>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
