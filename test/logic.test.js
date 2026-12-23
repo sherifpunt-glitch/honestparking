@@ -58,7 +58,7 @@ const rule = (c, t) => Z.rules.find(r => r.c === c && r.p[0].t === t), eur = (r,
 const G = t => rule('Ghent', t), D = (h, m = 0, d = 23, mo = 11) => new Date(2026, mo, d, h, m);
 test('Ghent prices follow the 2026 council regulation', () => {
   assert.equal(eur(G('Red zone'), D(11), 60), 4.6); assert.equal(eur(G('Red zone'), D(11), 180), 13.8); assert.equal(L.quote(G('Red zone'), D(11), 240).over, 180);
-  assert.equal(eur(G('Red zone'), D(11), 20), 0); assert.equal(eur(G('Red zone'), D(20), 60), 2.2);
+  assert.equal(eur(G('Red zone'), D(11), 20), 0); assert.equal(L.quote(G('Red zone'), D(11), 15, true).eur, 1.15); assert.equal(eur(G('Red zone'), D(20), 60), 2.2);
   assert.equal(eur(G('Red zone'), D(18), 120), 6.8); // one day hour, one evening hour
   assert.equal(eur(G('Green zone'), D(9), 180), 3.6); assert.equal(eur(G('Green zone'), D(9), 600), 4.2); // day ticket
   assert.equal(eur(G('Yellow zone'), D(18), 120), 2.2); // paid until 19:00 only
@@ -87,4 +87,27 @@ test('cards read cleanly at any time, and paid zones with prices show one', () =
     const c = L.card(r, w); assert.doesNotMatch(JSON.stringify(c.big + c.sub + c.tips), /undefined|null|NaN|\.\d{3}/); assert.ok(c.big && c.sub);
     if (c.kind === 'paid') assert.match(c.big, /€|Free for \d/, r.c + JSON.stringify(r.p) + c.big);
   }
+});
+
+/* ---------- languages ---------- */
+const I = require('../i18n.js'), fs = require('node:fs'), path = require('node:path'), src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+test('every sentence has Dutch and French, with the same blanks', () => {
+  const keys = new Set();
+  for (const f of ['app.js', 'logic.js']) for (const m of src(f).matchAll(/\btr\((?:[^()'"`]*\? *)?('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?: *: *('(?:[^'\\]|\\.)*'))?/g)) for (const s of [m[1], m[2]]) if (s) keys.add(s.slice(1, -1));
+  const html = src('index.html').split('<body>')[1].replace(/<script[^]*?<\/script>|<select id="lang"[^]*?<\/select>/g, '');
+  for (const m of html.matchAll(/>([^<>]*[a-z]{2}[^<>]*)</g)) if (m[1].trim() !== 'Parkcheck') keys.add(m[1].trim());
+  for (const m of html.matchAll(/(?:aria-label|placeholder)="([^"]*[a-z]{2}[^"]*)"/g)) keys.add(m[1]);
+  for (const r of Z.rules) for (const p of r.p) { keys.add(p.t); if (p.n) keys.add(p.n); } for (const s of Object.values(Z.src)) keys.add(s[0]);
+  assert.ok(keys.size > 200, String(keys.size)); assert.deepEqual([...keys].filter(k => !I.T[k]), []);
+  const blanks = s => (s.match(/\{\d\}/g) || []).sort().join();
+  for (const [k, v] of Object.entries(I.T)) { assert.equal(v.length, 2, k); for (const s of v) { assert.ok(s, k); assert.equal(blanks(s), blanks(k), k); } }
+});
+test('cards, prices and warnings in Dutch and French use only translated text', () => {
+  const gent = towns.find(t => t.nl === 'Gent'); I.missing.clear();
+  for (const [l, big, sub, tip] of [['nl', '€\u00a04,60 voor 1 uur', 'U moet nu betalen.', /U betaalt elke dag van 9:00 tot 23:00/], ['fr', '4,60\u00a0€ pour 1 heure', 'Vous devez payer maintenant.', /Vous payez tous les jours de 9h00 à 23h00/]]) {
+    I.set(l); const c = L.card(G('Red zone'), wed); assert.equal(c.big, big); assert.equal(c.sub, sub); assert.match(c.tips.join(' '), tip);
+    for (const r of Z.rules) for (const w of [wed, sun, D(3), D(18, 50), D(11, 0, 25)]) { const x = L.card(r, w); assert.doesNotMatch(x.name + x.big + x.sub + x.tips, /\b(the|you|free|hour|hours|Monday|Sunday|until|zone,? evening)\b|undefined|\{\d/, JSON.stringify(x)); }
+    assert.match(L.codeWarning(Z, 'GE9999', null, gent), l === 'nl' ? /Gentse/ : /Gand/);
+  }
+  I.set('en'); assert.deepEqual([...I.missing], []);
 });

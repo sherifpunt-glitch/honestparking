@@ -1,5 +1,6 @@
 // Pure logic: no DOM, so `node --test` can check it.
 (function (root) {
+  const I = typeof module !== 'undefined' ? require('./i18n.js') : root.I18N, tr = I.tr;
   const R = 6371000, rad = Math.PI / 180;
 
   // Decode the TopoJSON into one list of rings per municipality.
@@ -80,15 +81,15 @@
   const within = (z, pos, m) => z.shapes.filter(s => boxGap(s.box, pos) <= m).map(s => ({ s, ...nearest(s, pos) })).filter(o => o.metres <= m).sort((a, b) => a.metres - b.metres);
 
   const DAY = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-  const hours = w => w.map(([a, b, s, e]) => `${a === 1 && b === 7 ? 'every day' : a === b ? DAY[a] : `${DAY[a]} to ${DAY[b]}`} ${s === 0 && e === 1440 ? 'all day' : `${clock(s)} to ${clock(e)}`}`).join(', and ');
+  const clock = m => `${Math.floor(m / 60)}${I.lang === 'fr' ? 'h' : ':'}${String(m % 60).padStart(2, '0')}`;
+  const hours = w => w.map(([a, b, s, e]) => `${a === 1 && b === 7 ? tr('every day') : a === b ? tr('{0}|day', tr(DAY[a])) : tr('{0} to {1}|days', tr(DAY[a]), tr(DAY[b]))} ${s === 0 && e === 1440 ? tr('all day') : tr('{0} to {1}|hours', clock(s), clock(e))}`).join(`, ${tr('and')} `);
   // Join hours that touch, and say the days once: [[1,6,9-18],[1,6,18-21]] reads as Monday to Saturday 9:00 to 21:00.
   function allHours(w) {
     const days = new Map();
     for (const [a, b, s, e] of [...w].sort((x, y) => x[0] - y[0] || x[2] - y[2])) { const k = a + '-' + b, l = days.get(k) || [], z = l[l.length - 1]; if (z && z[3] >= s) z[3] = Math.max(z[3], e); else l.push([a, b, s, e]); days.set(k, l); }
-    return [...days.values()].map(l => [hours([l[0]]), ...l.slice(1).map(x => `${clock(x[2])} to ${clock(x[3])}`)].join(' and ')).join(', and ');
+    return [...days.values()].map(l => [hours([l[0]]), ...l.slice(1).map(x => tr('{0} to {1}|hours', clock(x[2]), clock(x[3])))].join(` ${tr('and')} `)).join(`, ${tr('and')} `);
   }
-  const span = m => m % 60 ? (m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} hour${m < 120 ? '' : 's'} ${m % 60} minutes`) : `${m / 60} hour${m === 60 ? '' : 's'}`;
+  const whole = h => tr(h === 1 ? '{0} hour' : '{0} hours', h), span = m => [m >= 60 && whole(Math.floor(m / 60)), m % 60 && tr('{0} minutes', m % 60)].filter(Boolean).join(' ');
   // Belgian public holidays. The city rules count them as a Sunday; Ghent and Antwerp add 11 July.
   const holidays = {};
   function holiday(d, city) {
@@ -112,13 +113,13 @@
     for (let i = 0; i < 12; i++) {
       const date = new Date(when.getFullYear(), when.getMonth(), when.getDate() + i), d = dayFor(rule, date);
       const starts = rule.p.flatMap(p => p.w || []).filter(([a, b, s]) => d >= a && d <= b && (i || s > m0)).map(w => w[2]);
-      if (starts.length) { const s = Math.min(...starts); date.setHours(0, s); return { kind: 'freenow', part: partAt(rule, d, s), at: +date, until: `${i === 0 ? '' : i === 1 ? 'tomorrow ' : DAY[weekday(date)] + ' '}${clock(s)}` }; }
+      if (starts.length) { const s = Math.min(...starts); date.setHours(0, s); return { kind: 'freenow', part: partAt(rule, d, s), at: +date, until: i === 0 ? clock(s) : i === 1 ? tr('tomorrow {0}', clock(s)) : `${tr(DAY[weekday(date)])} ${clock(s)}` }; }
     }
     return { kind: 'check', part: p0 };
   }
   // Price of n paid minutes. exact is false when the source has no price for this length: then it is the next step up.
-  function cost(p, n) {
-    if (p.f && n <= p.f) return { eur: 0, exact: true, ticket: true };
+  function cost(p, n, paying) {
+    if (!paying && p.f && n <= p.f) return { eur: 0, exact: true, ticket: true };
     if (!p.c) return null;
     const { s = [], h, d, pm } = p.c, step = s.find(x => x[0] >= n), last = s[s.length - 1] || [0, 0]; let r;
     if (step) r = { eur: step[1], exact: step[0] === n || !step[1] };
@@ -128,7 +129,7 @@
   }
   // Price of a whole stay, minute by minute through the paid hours. eur is null when the source has no price for it.
   // over = the longest stay that is broken, in minutes; paid = minutes that count.
-  function quote(rule, start, mins) {
+  function quote(rule, start, mins, paying) { // paying: a paid session is running, so the free ticket does not count
     const seen = new Map(), t = new Date(start), out = { eur: 0, exact: true, paid: 0, over: 0, closed: false, disc: false };
     let day = -1, dn; const p0 = rule.p[0];
     for (let i = 0; i < mins; i++) {
@@ -140,7 +141,7 @@
     for (const { p, n } of seen.values()) {
       if (p.m && n > p.m) out.over = p.m;
       if (p.k === 'closed') out.closed = true; else if (p.k === 'blue') out.disc = true;
-      else if (p.k === 'paid') { const c = cost(p, n); out.paid += n; if (!c) out.eur = null; else if (out.eur !== null) { out.eur = Math.round((out.eur + c.eur) * 100) / 100; out.exact = out.exact && c.exact; out.ticket = out.ticket || c.ticket; out.day = c.day; } }
+      else if (p.k === 'paid') { const c = cost(p, n, paying); out.paid += n; if (!c) out.eur = null; else if (out.eur !== null) { out.eur = Math.round((out.eur + c.eur) * 100) / 100; out.exact = out.exact && c.exact; out.ticket = out.ticket || c.ticket; out.day = c.day; } }
     }
     return out;
   }
@@ -149,35 +150,37 @@
     const rows = [30, 60, 120, 180, 240, 300, 480, 600].map(m => ({ mins: m, ...quote(rule, start, m) })).filter(r => r.paid && r.eur !== null && !r.over && !r.closed);
     return rows.filter((r, i) => i < 5 || r.eur !== rows[i - 1].eur);
   }
-  const money = e => `€${e.toFixed(2)}`;
+  const money = I.money, note = p => p.n ? tr(p.n) : '';
+  // Fines come as '€48' or '€40 a day'.
+  const fine = x => { const n = +x.match(/[\d.]+/)[0], m = I.money(n, Number.isInteger(n) ? 0 : 2); return x.endsWith(' a day') ? tr('{0} a day', m) : m; };
   // Everything the price card says about one place, in plain words. where = { rule, other } from parkingAt.
   function card(rule, when) {
-    const st = status(rule, when), p = st.part, start = st.at || +when, hol = holiday(when, rule.c), o = { hue: rule.p[0].h, kind: st.kind, name: p.t, start, rows: [], tips: [] };
-    const max = p.m ? `You can stay ${span(p.m)} at most.` : '';
+    const st = status(rule, when), p = st.part, start = st.at || +when, hol = holiday(when, rule.c), o = { hue: rule.p[0].h, kind: st.kind, name: tr(p.t), start, rows: [], tips: [] };
+    const max = p.m ? tr('You can stay {0} at most.', span(p.m)) : '';
     const paid = () => {
       o.rows = prices(rule, start); const free = [...o.rows].reverse().find(r => r.eur === 0 && !r.ticket), hour = o.rows.find(r => r.mins === 60) || o.rows[0];
-      return free ? `Free for ${span(free.mins)}, if you register` : hour ? `${hour.exact ? '' : 'Up to '}${money(hour.eur)} for ${span(hour.mins)}` : '';
+      return free ? tr('Free for {0}, if you register', span(free.mins)) : hour ? tr('{0} for {1}', hour.exact ? money(hour.eur) : tr('Up to {0}', money(hour.eur)), span(hour.mins)) : '';
     };
-    if (st.kind === 'free') { o.big = 'Free'; o.sub = 'You do not have to pay here.'; }
-    else if (st.kind === 'closed') { o.big = 'Do not park here'; o.sub = p.n || ''; }
+    if (st.kind === 'free') { o.big = tr('Free'); o.sub = tr('You do not have to pay here.'); }
+    else if (st.kind === 'closed') { o.big = tr('Do not park here'); o.sub = note(p); }
     else if (st.kind === 'check') {
-      o.big = p.k === 'blue' ? 'Free with a blue disc' : p.k === 'ticket' ? 'Free with a ticket' : p.k === 'closed' ? 'Do not park here' : 'You have to pay here';
-      o.sub = p.k === 'closed' ? p.n : p.k === 'paid' ? 'The city does not publish the price as open data. Look at the parking meter.' : 'The days and hours are on the sign.';
+      o.big = p.k === 'blue' ? tr('Free with a blue disc') : p.k === 'ticket' ? tr('Free with a ticket') : p.k === 'closed' ? tr('Do not park here') : tr('You have to pay here');
+      o.sub = p.k === 'closed' ? note(p) : p.k === 'paid' ? tr('The city does not publish the price as open data. Look at the parking meter.') : tr('The days and hours are on the sign.');
     }
     else if (st.kind === 'freenow') {
-      o.big = 'Free now'; o.sub = `Free until ${st.until}.`; const x = p.k === 'paid' ? paid() : '';
-      o.sub += p.k === 'paid' ? (x ? ` After that: ${x[0].toLowerCase() + x.slice(1)}.` : ' After that you pay.') : p.k === 'blue' ? ' After that you need your blue disc.' : p.k === 'closed' ? ' After that you may not park here.' : ' After that you need a free ticket.';
+      o.big = tr('Free now'); o.sub = tr('Free until {0}.', st.until) + ' '; const x = p.k === 'paid' ? paid() : '';
+      o.sub += p.k === 'paid' ? (x ? tr('After that: {0}.', x[0].toLowerCase() + x.slice(1)) : tr('After that you pay.')) : p.k === 'blue' ? tr('After that you need your blue disc.') : p.k === 'closed' ? tr('After that you may not park here.') : tr('After that you need a free ticket.');
     }
-    else if (st.kind === 'blue') { o.big = 'Free with a blue disc'; o.sub = 'Put your parking disc behind the windscreen.'; }
-    else if (st.kind === 'ticket') { o.big = `Free for ${span(p.m)}`; o.sub = p.n || 'Take a free ticket at the meter.'; }
-    else { o.big = paid() || 'You have to pay here'; o.sub = /^Free/.test(o.big) ? 'After that you pay.' : 'You have to pay now.'; if (!o.rows.length) o.sub += ' The price is on the meter.'; }
-    if (p.k !== 'closed') { if (max) o.tips.push(max); if (p.k === 'paid' && p.f) o.tips.push(`Only staying ${span(p.f)}? That is free, but you still need a ticket.`); }
-    for (const q of rule.p) if (q !== p && q.k === 'paid' && q.c && q.w && (q.t !== p.t || q.w[0][2] !== p.w[0][2])) { const c = cost(q, 60); if (c) o.tips.push(`Other price ${hours(q.w)}: ${money(c.eur)} for 1 hour.`); }
-    if (p.w && p.k !== 'closed') o.tips.push(`${p.k === 'paid' ? 'You pay' : 'This applies'} ${allHours(rule.p.filter(q => q.k === p.k && q.w).flatMap(q => q.w))}. Outside these hours it is free.`);
-    if (p.n && o.sub !== p.n && p.k !== 'closed') o.tips.push(p.n);
-    if (rule.ev) o.tips.push('Other rules can apply during events.');
-    if (hol) o.tips.push(`Today is ${hol}. We count it as a Sunday, so check the sign.`);
-    if (p.x) o.tips.push(`Not paid, no disc or too long: ${p.x}.`);
+    else if (st.kind === 'blue') { o.big = tr('Free with a blue disc'); o.sub = tr('Put your parking disc behind the windscreen.'); }
+    else if (st.kind === 'ticket') { o.big = tr('Free for {0}', span(p.m)); o.sub = note(p) || tr('Take a free ticket at the meter.'); }
+    else { o.big = paid() || tr('You have to pay here'); o.sub = o.rows.some(r => r.eur === 0 && !r.ticket) ? tr('After that you pay.') : tr('You have to pay now.'); if (!o.rows.length) o.sub += ' ' + tr('The price is on the meter.'); }
+    if (p.k !== 'closed') { if (max) o.tips.push(max); if (p.k === 'paid' && p.f) o.tips.push(tr('Only staying {0}? That is free, but you still need a ticket.', span(p.f))); }
+    for (const q of rule.p) if (q !== p && q.k === 'paid' && q.c && q.w && (q.t !== p.t || q.w[0][2] !== p.w[0][2])) { const c = cost(q, 60); if (c) o.tips.push(tr('Other price {0}: {1} for 1 hour.', hours(q.w), money(c.eur))); }
+    if (p.w && p.k !== 'closed') { const h = allHours(rule.p.filter(q => q.k === p.k && q.w).flatMap(q => q.w)); o.tips.push(p.k === 'paid' ? tr('You pay {0}. Outside these hours it is free.', h) : tr('This applies {0}. Outside these hours it is free.', h)); }
+    if (p.n && o.sub !== note(p) && p.k !== 'closed') o.tips.push(note(p));
+    if (rule.ev) o.tips.push(tr('Other rules can apply during events.'));
+    if (hol) o.tips.push(tr('Today is {0}. We count it as a Sunday, so check the sign.', tr(hol)));
+    if (p.x) o.tips.push(tr('Not paid, no disc or too long: {0}.', fine(p.x)));
     return o;
   }
   function describe(rule) {
@@ -207,16 +210,16 @@
   function codeWarning(zones, code, pos, town) {
     code = clean(code);
     const m = zones.meters.find(x => x[2] === code);
-    if (town && town.nl === 'Gent' && !m) return `${code} is not in Ghent's list of meters. Read it again.`;
-    if (m && town && town.nl !== 'Gent') return `${code} is a meter in Ghent, but your car is in ${town.name}.`;
-    if (m && pos && pos.lat) { const d = distance(pos, { lat: m[0], lon: m[1] }); if (d > 400 + (pos.acc || 0)) return `${code} is the meter at ${m[4]}, ${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m'} from your car.`; }
+    if (town && town.nl === 'Gent' && !m) return tr("{0} is not in Ghent's list of meters. Read it again.", code);
+    if (m && town && town.nl !== 'Gent') return tr('{0} is a meter in Ghent, but your car is in {1}.', code, I.town(town));
+    if (m && pos && pos.lat) { const d = distance(pos, { lat: m[0], lon: m[1] }); if (d > 400 + (pos.acc || 0)) return tr('{0} is the meter at {1}, {2} from your car.', code, m[4], d > 1000 ? I.num((d / 1000).toFixed(1)) + ' km' : Math.round(d / 10) * 10 + ' m'); }
     return '';
   }
   function ics(s) {
     const f = t => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '');
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Parkcheck//EN', 'BEGIN:VEVENT', `UID:${s.start}@parkcheck`, `DTSTAMP:${f(s.start)}`, `DTSTART:${f(s.end)}`, `DTEND:${f(s.end + 3e5)}`,
-      `SUMMARY:Back at the car: ${showPlate(s.plate)}`, s.kind === 'paid' ? 'DESCRIPTION:Text Q to 4411 to stop paying.' : 'DESCRIPTION:Your parking disc runs out.',
-      'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', 'DESCRIPTION:Parking ends in 10 minutes', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      `SUMMARY:${tr('Back at the car: {0}', showPlate(s.plate))}`, `DESCRIPTION:${s.kind === 'paid' ? tr('Text Q to 4411 to stop paying.') : s.kind === 'blue' ? tr('Your parking disc runs out.') : ''}`,
+      'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', `DESCRIPTION:${tr('Parking ends in 10 minutes')}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   }
   const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;

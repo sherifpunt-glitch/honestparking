@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Parkcheck Belgium</title>
-<meta name="claude:search" content="A street parking app for Belgium, similar in purpose to EasyPark. It finds which municipality the car is in, asks the driver to confirm the place, zone code and licence plate, then prepares the 4411 text message and runs a countdown. It shows what parking costs at your location or at any street you tap, and maps free streets, blue zones and park-and-ride sites, from Belgian government data. Large text and buttons, read-aloud prices, a map and saved plates.">
+<meta name="claude:search" content="A street parking app for Belgium, similar in purpose to EasyPark. It finds which municipality the car is in, asks the driver to confirm the place, zone code and licence plate, then prepares the 4411 text message and runs a countdown. It shows what parking costs at your location or at any street you tap, and maps free streets, blue zones and park-and-ride sites, from Belgian government data. In Dutch, French and English. Large text and buttons, read-aloud prices, a map and saved plates.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a4da3">
 <link rel="manifest" href="manifest.webmanifest">
@@ -14,8 +14,9 @@
 </head>
 <body>
 <header>
-  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="6" fill="#fff"/><path d="M13 32V8h9a7.5 7.5 0 0 1 0 15h-9" fill="none" stroke="#0a4da3" stroke-width="5.5"/></svg>Parkcheck</h1>
-  <button id="size" aria-label="Text size: normal. Tap for bigger text"><span aria-hidden="true">A</span><b aria-hidden="true">A</b></button>
+  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="6" fill="#fff"/><path d="M13 32V8h9a7.5 7.5 0 0 1 0 15h-9" fill="none" stroke="#0a4da3" stroke-width="5.5"/></svg><span>Parkcheck</span></h1>
+  <select id="lang" aria-label="Language"><option value="nl" lang="nl">Nederlands</option><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select>
+  <button id="size"><span aria-hidden="true">A</span><b aria-hidden="true">A</b></button>
 </header>
 <main>
   <div id="map" role="application" aria-label="Map of where your car is"></div>
@@ -38,7 +39,7 @@
       <h2>Your parking</h2>
       <div id="info" class="card" hidden></div>
       <p class="ask">What does the sign say?</p>
-      <div class="seg" role="group" aria-label="Type of parking"><button id="k-paid" data-kind="paid">Paid parking</button><button id="k-blue" data-kind="blue">Blue disc</button><button id="k-free" data-kind="free">Free</button></div>
+      <div class="seg" role="group" aria-label="Type of parking"><button id="k-paid" data-kind="paid">Paid</button><button id="k-blue" data-kind="blue">Blue disc</button><button id="k-free" data-kind="free">Free</button></div>
       <div id="paid-only">
         <label for="zone">Zone code, from the parking meter</label>
         <input id="zone" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="As printed on the meter">
@@ -137,6 +138,7 @@
 </nav>
 <div id="toast" role="status"></div>
 <script src="vendor/leaflet.js"></script>
+<script src="i18n.js"></script>
 <script src="logic.js"></script>
 <script src="app.js"></script>
 </body>
