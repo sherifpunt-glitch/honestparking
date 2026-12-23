@@ -212,8 +212,8 @@ function rHist() {
 
 /* ---------- zone details and finder ---------- */
 const COVERED = ['Gent', 'Antwerpen', 'Namen', 'Luik', 'Bergen', 'La Louvière'], covered = t => t && (t.region === '04000' || COVERED.includes(t.nl));
-// Only these map their paid areas completely enough for 'outside the lines' to mean 'usually free'.
-const ZONED = ['Gent', 'Antwerpen', 'Namen'], gapText = t => ZONED.includes(t.nl) ? tr('Usually that means free parking, but the map may miss a street. Check for signs or a blue line.') : tr('The map says nothing about this exact spot, so follow the sign on the street.');
+// Only these draw whole areas, so 'outside the lines' can mean 'usually free'. Namur and Brussels draw street strips with gaps.
+const ZONED = ['Gent', 'Antwerpen'], gapText = t => ZONED.includes(t.nl) ? tr('Usually that means free parking, but the map may miss a street. Check for signs or a blue line.') : tr('The map says nothing about this exact spot, so follow the sign on the street.');
 const townNote = t => t.nl === 'Mechelen' ? tr('Around the centre, the city sets blue zones at 2 hours, Monday to Saturday 8:00 to 20:00. Other blue zones differ: Liersesteenweg 1 hour, Nekkerhal and Katanga evenings and weekends.') : '';
 const law = () => tr('Blue zone sign without extra text: disc needed on working days 9:00 to 18:00, for 2 hours at most.');
 const srcLine = id => zones.src[id] ? tr('Source: {0}, data from {1}.', tr(zones.src[id][0]), zones.src[id][3]) : '';

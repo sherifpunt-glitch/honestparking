@@ -111,3 +111,7 @@ test('cards, prices and warnings in Dutch and French use only translated text', 
   }
   I.set('en'); assert.deepEqual([...I.missing], []);
 });
+test("'usually free' is only said in cities whose centre is mapped without gaps", () => {
+  const list = src('app.js').match(/const ZONED = \[([^\]]*)\]/)[1].replace(/'/g, '').split(', '), centre = { Gent: [51.051, 3.725], Antwerpen: [51.217, 4.408], Namen: [50.465, 4.865] };
+  for (const n of list) for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) assert.ok(at(centre[n][0] + i * .001, centre[n][1] + j * .0016).rule, n);
+});
