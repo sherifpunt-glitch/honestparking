@@ -161,3 +161,10 @@ test('car parks lie in Belgium and Ghent has police counts per neighbourhood', (
   const out = d.parks.filter(p => !L.locate(towns, p.y, p.x).town); assert.ok(out.length < 3, JSON.stringify(out));
   assert.ok(d.gent.hoods.find(h => L.inside(h[2], 3.7225, 51.0538))[1] > 20); assert.ok(d.gent.hoods.length >= 25);
 });
+
+test('charging points lie in Belgium, with sane power and prices', () => {
+  const d = require('../data/chargers.json'); assert.ok(d.c.length > 4000);
+  for (const c of d.c) { assert.ok(d.ops[c[4]] && d.src[c[5]] && c[2] >= 0 && c[2] <= 1000 && c[8] >= 0 && c[8] < 3 && c[9] < 10, JSON.stringify(c)); }
+  const out = d.c.filter((c, i) => i % 9 === 0 && !L.locate(towns, c[0], c[1]).town); assert.ok(out.length < 6, JSON.stringify(out));
+  for (const o of d.ops) assert.ok(!o[1] || /^https:/.test(o[1]), o);
+});

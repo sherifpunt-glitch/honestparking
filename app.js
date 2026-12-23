@@ -27,6 +27,7 @@ const place = (l, t) => ({ ...L_.parkingAt(zones, l, t && !ZONED.includes(t.nl) 
 const spot = () => S.loc && S.loc.lat ? place(S.loc, townOf()) : null;
 const canvas = L.canvas({ padding: .3 }), overlay = L.layerGroup().addTo(map);
 let parks = [], chosen = null, hoods = null, changed = { list: [] }, live = {}, liveAt = 0, loadedAt = 0;
+let chargers = { c: [], ops: [], src: {} }, chargeAt = 0, plug = null;
 let want = 'free', look = null, lookReq = 0;
 function drawDots() {
   dots.clearLayers(); const p = spot(); if (!p || S.session || view !== 'park') return;
@@ -35,12 +36,18 @@ function drawDots() {
 function drawZones() {
   overlay.clearLayers();
   const b = map.getBounds().pad(.2), far = map.getZoom() < 14;
-  $('zoom-hint').hidden = view !== 'find' || !far || want === 'site' || want === 'park' || !!look;
+  $('zoom-hint').hidden = view !== 'find' || !far || !['free', 'blue'].includes(want) || !!look;
   if (S.session || (view !== 'find' && S.step !== 'where') || view === 'plates' || view === 'history') return;
   if (view === 'find') for (const s of zones.sites) if (b.contains([s.lat, s.lon]) && (want === 'site' ? s.kind !== 'park' : want === 'free' && s.free)) L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 2, fillColor: s.free ? NOW.free : '#0e5a63', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
   if (view === 'find' && want === 'park') for (const s of parks) if (b.contains([s.y, s.x])) L.circleMarker([s.y, s.x], { radius: 11, color: '#fff', weight: 2.5, fillColor: '#0e5a63', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
+  if (view === 'find' && want === 'charge') for (const s of chargers.c) if (b.contains([s[0], s[1]])) L.circleMarker([s[0], s[1]], { radius: map.getZoom() < 12 ? 4 : far ? 7 : 11, color: '#fff', weight: map.getZoom() < 12 ? .8 : 2, fillColor: '#6b3fa0', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
+  if (view === 'find' && want === 'risk') { // Ghent's neighbourhoods in colour; every other town is grey, because nobody publishes its figures in a usable form
+    const flip = rings => rings.map(r => r.map(([x, y]) => [y, x]));
+    for (const t of towns) if (!hoods || t.nl !== 'Gent') L.polygon(flip(t.rings), { renderer: canvas, interactive: false, stroke: false, fillColor: RISK[0], fillOpacity: .42 }).addTo(overlay);
+    for (const h of hoods ? hoods.hoods : []) L.polygon(h[2].map(r => flip([r])), { renderer: canvas, interactive: false, color: '#fff', weight: 1.5, fillColor: RISK[hoodLevel(h)], fillOpacity: .5 }).addTo(overlay);
+  }
   if (shared && !far) { const c = map.getCenter(); for (const w of shared.list(c.lat, c.lng) || []) if (b.contains([w.lat, w.lon])) L.marker([w.lat, w.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'alert', iconSize: [30, 30], html: '!' }) }).addTo(overlay); }
-  if (far) return;
+  if (far || view === 'find' && want === 'risk') return;
   const now = new Date(), memo = new Map();
   for (const s of zones.shapes) {
     if (s.box[0] > b.getEast() || s.box[2] < b.getWest() || s.box[1] > b.getNorth() || s.box[3] < b.getSouth()) continue;
@@ -58,6 +65,10 @@ map.on('click', e => {
   if (view === 'find' && want === 'park') { // a tap on a car park shows that car park, not the street price beside it
     const s = parks.map(s => ({ s, d: map.latLngToContainerPoint([s.y, s.x]).distanceTo(e.containerPoint) })).sort((a, b) => a.d - b.d)[0];
     if (s && s.d < 30) { look = null; chosen = s.s; eye.remove(); center(s.s.y, s.s.x, Math.max(16, map.getZoom())); return rFind(); }
+  }
+  if (view === 'find' && want === 'charge') {
+    const s = chargers.c.map(s => ({ s, d: map.latLngToContainerPoint([s[0], s[1]]).distanceTo(e.containerPoint) })).sort((a, b) => a.d - b.d)[0];
+    if (s && s.d < 30) { look = null; plug = s.s; eye.remove(); center(s.s[0], s.s[1], Math.max(16, map.getZoom())); return rFind(); }
   }
   if (view === 'find') return lookAt(e.latlng.lat, e.latlng.lng);
   if (!S.session && view === 'park' && S.step === 'where') setPos(e.latlng.lat, e.latlng.lng, 0, 'pin');
@@ -308,6 +319,7 @@ function facts(p, t) {
 const day = d => new Date(d + 'T12:00').toLocaleDateString(I18N.locale, { day: 'numeric', month: 'long', year: 'numeric' });
 // Police counts, never a verdict: no official source says a street is safe.
 const hoodAt = o => hoods && hoods.hoods.find(h => L_.inside(h[2], o.lon, o.lat));
+const RISK = ['#8b979b', '#2f9e5b', '#e08a1e', '#c23b33'], hoodLevel = h => { const r = hoods.hoods.filter(x => x[1] > h[1]).length / hoods.hoods.length; return r < 1 / 3 ? 3 : r < 2 / 3 ? 2 : 1; };
 const LEVEL = [' Higher than in most neighbourhoods of Ghent.', ' About the middle for Ghent.', ' Lower than in most neighbourhoods of Ghent.'];
 const hoodText = h => { const i = hoods.hoods.filter(x => x[1] > h[1]).length / hoods.hoods.length; return tr('Police counted {0} thefts from cars in this neighbourhood in {1} ({2}).', h[1], hoods.year, h[0]) + ' ' + tr(LEVEL[i < 1 / 3 ? 0 : i < 2 / 3 ? 1 : 2].trim()); };
 // The safety sign: what drivers saw here comes first, then the police count. Never the word safe: nobody can promise that.
@@ -316,8 +328,8 @@ const ago = w => { const n = Math.floor((new Date().setHours(12) - new Date(w.at
 let whyOpen = false;
 function theft(o, t) {
   const h = hoodAt(o), all = shared && shared.list(o.lat, o.lon), seen = (all || []).map(w => ({ ...w, metres: L_.distance(o, w) })).filter(w => w.metres <= 300).sort((a, b) => a.metres - b.metres), bad = seen.filter(w => w.kind !== 'dark').length;
-  const rank = h && hoods.hoods.filter(x => x[1] > h[1]).length / hoods.hoods.length, level = bad ? 3 : h ? rank < 1 / 3 ? 3 : rank < 2 / 3 ? 2 : 1 : 0;
-  const say = bad ? bad === 1 ? tr('Be careful: a driver saw something here') : tr('Be careful: {0} warnings from drivers here', bad) : [tr('Car break-ins: no figures for this place'), tr('Few car break-ins here'), tr('Some car break-ins here'), tr('Many car break-ins here')][level];
+  const level = bad ? 3 : h ? hoodLevel(h) : 0;
+  const say = bad ? bad === 1 ? tr('Be careful: a driver saw something here') : tr('Be careful: {0} warnings from drivers here', bad) : [tr('Theft risk: no data'), tr('Theft risk: low'), tr('Theft risk: medium'), tr('Theft risk: high')][level];
   if (shared && !all) shared.load(o.lat, o.lon).then(ok => { if (ok) { drawZones(); if (!S.session && (view === 'find' || S.step === 'where') && !$('warn').open) render(); } });
   const box = el('div', { className: 'theft' }, el('p', { className: 'sign l' + level }, el('i', { ariaHidden: 'true', textContent: level === 3 ? '!' : level === 0 ? '?' : level === 1 ? '✓' : '–' }), el('b', { textContent: say })));
   if (seen.length) box.append(el('ul', { className: 'seen' }, ...seen.slice(0, 3).map(w => { const own = shared.mine().includes(w.id); return el('li', {}, el('b', { textContent: tr(Warnings.KINDS[w.kind]) }), el('small', { textContent: `${ago(w)}, ${far(w.metres)}` }), w.text && el('q', { textContent: w.text }),
@@ -359,6 +371,28 @@ function parkRow(s) {
     el('a', { className: 'btn quiet', href: drive(o), target: '_blank', rel: 'noopener', textContent: tr('Drive there') }),
     el('a', { className: 'btn quiet', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.n, s.o, t && t.nl].filter(Boolean).join(' '))}`, target: '_blank', rel: 'noopener', textContent: tr('See reviews') })));
 }
+async function loadChargers() { // half a megabyte, so only when someone asks for it
+  if (chargeAt && Date.now() - chargeAt < 36e5) return; chargeAt = Date.now();
+  try { chargers = await file('chargers'); rSources(); } catch { chargeAt = 0; chargers.failed = true; }
+  if (view === 'find' && want === 'charge') { drawZones(); rFind(); }
+}
+const spotName = s => { const [a, b] = s[6].split('|'); const near = !a && parks.find(p => L_.distance({ lat: p.y, lon: p.x }, { lat: s[0], lon: s[1] }) < 120); return (I18N.lang === 'fr' && b) || a || (near ? near.n : tr('Charging point')); }, phone = n => n.replace(/^\+32(\d)(\d{3})(\d\d)(\d\d)$/, '0$1 $2 $3 $4');
+function chargeRow(s) {
+  const o = { lat: s[0], lon: s[1] }, op = chargers.ops[s[4]][0], lines = [op, s[2] ? tr(s[2] >= 50 ? 'Fast charger, up to {0} kW' : 'Normal charger, up to {0} kW', I18N.num(Math.round(s[2]))) : '', s[3] ? s[3] === 1 ? tr('1 charging point') : tr('{0} charging points', s[3]) : '',
+    s[8] ? tr('{0} per kWh', L_.money(s[8])) + (s[9] ? ' + ' + tr('{0} to start', L_.money(s[9])) : '') : tr('Price: see the charger or the company')].filter(Boolean);
+  return el('li', {}, el('div', {}, el('b', { textContent: spotName(s) }), el('strong', { textContent: far(L_.distance(map.getCenter().lat ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : o, o)) }), ...lines.map(x => el('small', { textContent: x }))), el('span', { className: 'acts' },
+    el('button', { className: 'go', textContent: tr('Charge here'), onclick: () => openCharge(s) }), el('a', { className: 'btn quiet', href: drive(o), target: '_blank', rel: 'noopener', textContent: tr('Drive there') })));
+}
+// We cannot switch a charger on ourselves: only the company that runs it can. So we lead to its own page, app and phone.
+const CHARGE_APP = { Mobiflow: 1247533064, TotalEnergies: 6468563231 };
+function openCharge(s) {
+  const [op, site, tel] = chargers.ops[s[4]], link = (text, href, go) => el('a', { className: 'btn ' + (go ? 'go' : 'quiet'), href, target: /^tel/.test(href) ? '' : '_blank', rel: 'noopener', textContent: text }), android = /Android/i.test(navigator.userAgent), app = CHARGE_APP[op];
+  $('c-place').textContent = [spotName(s), op].filter(Boolean).join(', ');
+  $('c-num').replaceChildren(...(/\*/.test(s[7]) ? [el('span', { textContent: tr(s[3] > 1 ? 'Number of one of the chargers here:' : 'Number of this charger:') }), el('b', { textContent: s[7] }), el('button', { className: 'link', textContent: tr('Copy'), async onclick() { try { await navigator.clipboard.writeText(s[7]); toast(tr('Copied')); } catch { toast(s[7]); } } })] : []));
+  $('c-acts').replaceChildren(...[app && link(tr('Open the {0} app', op), android ? `https://play.google.com/store/search?c=apps&q=${encodeURIComponent(op)}` : `https://apps.apple.com/be/app/id${app}`, true), site && link(tr('Open the {0} website', op), site, !app), tel && link(tr('Call {0}: {1}', op, phone(tel)), 'tel:' + tel)].filter(Boolean));
+  $('charge').showModal(); $('charge').scrollTop = 0;
+}
+$('c-close').onclick = () => $('charge').close();
 function drawCard(box, p, t, small) {
   const c = facts(p, t), open = box.querySelector('.rules')?.open; box.hidden = false; box.style.setProperty('--z', COLOUR[c.kind]);
   const price = r => r.eur ? r.exact ? L_.money(r.eur) : tr('up to {0}', L_.money(r.eur)) : r.ticket ? tr('Free with a ticket') : tr('Free');
@@ -383,7 +417,7 @@ function drawCard(box, p, t, small) {
 }
 function rLook() {
   const t = look && L_.locate(towns, look.lat, look.lon).town; $('look').hidden = $('look-acts').hidden = !t; $('list').hidden = !!t;
-  $('look-title').textContent = !look ? tr(want === 'park' ? 'Tap a car park on the map' : 'Tap a street to see the price') : !t ? tr('Outside Belgium') : look.street ? `${look.street}, ${tn(t)}` : tn(t);
+  $('look-title').textContent = !look ? tr({ park: 'Tap a car park on the map', charge: 'Tap a charger on the map', risk: 'Tap a place to see the theft risk' }[want] || 'Tap a street to see the price') : !t ? tr('Outside Belgium') : look.street ? `${look.street}, ${tn(t)}` : tn(t);
   if (!t) return;
   drawCard($('look'), place(look, t), t); $('look-drive').href = drive(look); $('look-park').hidden = !!S.session;
 }
@@ -394,11 +428,18 @@ function rFind() {
   rLook();
   document.querySelectorAll('[data-want]').forEach(b => b.setAttribute('aria-pressed', b.dataset.want === want));
   const c = map.getCenter(), pos = { lat: c.lat, lon: c.lng }, list = L_.find(zones, pos, want, new Date(), 3).slice(0, 5), t = L_.locate(towns, pos.lat, pos.lon).town;
-  if (want === 'park') loadLive();
-  $('list-title').textContent = want === 'park' ? tr('Car parks') : want === 'free' ? tr('Free now') : want === 'blue' ? tr('Blue disc') : tr('P+R and carpool');
+  if (want === 'park') loadLive(); if (want === 'charge') loadChargers();
+  $('key-risk').hidden = want !== 'risk'; $('key-zones').hidden = !['free', 'blue'].includes(want);
+  $('list-title').textContent = want === 'risk' ? tr('Theft risk') : want === 'charge' ? tr('Charging points') : want === 'park' ? tr('Car parks') : want === 'free' ? tr('Free now') : want === 'blue' ? tr('Blue disc') : tr('P+R and carpool');
   $('find-where').textContent = t ? tr('Distances are from the middle of the map, now {0}.', tn(t)) : tr('Move the map to a place in Belgium.');
-  $('find-gap').textContent = want === 'park' ? tr('Nobody official rates how safe a car park is. Read the reviews, and choose one that is well lit, with staff or cameras.') : !t || want === 'site' ? '' : !covered(t) ? [tr('{0} publishes no open parking map that we could find.', tn(t)), townNote(t), law()].filter(Boolean).join(' ') : want === 'free' && ZONED.includes(t.nl) ? tr("Streets in {0} without any colour are outside the city's paid and blue zones. They are usually free, but check for signs.", tn(t)) : '';
+  $('find-gap').textContent = want === 'risk' ? tr('Only Ghent publishes police figures per neighbourhood that apps may use. Grey means no data. It does not mean safe.') : want === 'charge' ? tr('This list does not have every charger in Belgium, and does not show if one is in use. Prices are without a subscription.') : want === 'park' ? tr('Nobody official rates how safe a car park is. Read the reviews, and choose one that is well lit, with staff or cameras.') : !t || want === 'site' ? '' : !covered(t) ? [tr('{0} publishes no open parking map that we could find.', tn(t)), townNote(t), law()].filter(Boolean).join(' ') : want === 'free' && ZONED.includes(t.nl) ? tr("Streets in {0} without any colour are outside the city's paid and blue zones. They are usually free, but check for signs.", tn(t)) : '';
   $('find-gap').hidden = !$('find-gap').textContent;
+  if (want === 'risk') return $('results').replaceChildren(el('li', {}, t ? theft(pos, t) : el('span', { textContent: tr('Outside Belgium') })));
+  if (want === 'charge') {
+    const m = s => L_.distance(pos, { lat: s[0], lon: s[1] }); if (plug && m(plug) > 300) plug = null;
+    const near = chargers.c.map(s => [s === plug ? -1 : m(s), s]).filter(x => x[0] < 10000).sort((a, b) => a[0] - b[0]).slice(0, 8);
+    return $('results').replaceChildren(...(near.length ? near.map(x => chargeRow(x[1])) : [el('li', { textContent: chargers.failed ? tr('That did not work. Check your connection and try again.') : chargers.c.length ? tr('No charger listed within 10 km.') : tr('Loading...') })]));
+  }
   if (want === 'park') {
     if (chosen && L_.distance(pos, { lat: chosen.y, lon: chosen.x }) > 300) chosen = null;
     const near = parks.map(s => ({ ...s, first: s === chosen, metres: L_.distance(pos, { lat: s.y, lon: s.x }) })).sort((a, b) => b.first - a.first || a.metres - b.metres).filter(s => s.metres < 5000).slice(0, 8);
@@ -416,7 +457,7 @@ const MORE = [
   ['Liège, Mons, Namur, Tournai and Verviers: parking meters', 'https://www.odwb.be/explore/?q=horodateurs', 'CC BY', '2021-10 / 2026-12'],
 ];
 let parkSrc = {};
-function rSources() { $('sources').replaceChildren(...[...Object.values(zones.src), ...Object.values(parkSrc).map(([n, u, l, d]) => [tr(n) + ': ' + tr('car parks'), u, l, d, 1]), ...(hoods ? [['City of Ghent: police figures per neighbourhood', 'https://data.stad.gent/explore/?q=criminaliteitscijfers', 'Modellicentie Gratis Hergebruik', hoods.year]] : []), ...MORE].map(([n, u, lic, d, done]) => el('li', {}, el('a', { href: u, target: '_blank', rel: 'noopener', textContent: done ? n : tr(n) }), ` ${d}, ${lic}`))); }
+function rSources() { $('sources').replaceChildren(...[...Object.values(zones.src), ...Object.values(parkSrc).map(([n, u, l, d]) => [tr(n) + ': ' + tr('car parks'), u, l, d, 1]), ...Object.values(chargers.src).map(([n, u, l, d]) => [tr(n) + ': ' + tr('charging points'), u, l, d, 1]), ...(hoods ? [['City of Ghent: police figures per neighbourhood', 'https://data.stad.gent/explore/?q=criminaliteitscijfers', 'Modellicentie Gratis Hergebruik', hoods.year]] : []), ...MORE].map(([n, u, lic, d, done]) => el('li', {}, el('a', { href: u, target: '_blank', rel: 'noopener', textContent: done ? n : tr(n) }), ` ${d}, ${lic}`))); }
 
 /* ---------- session ---------- */
 function begin(state) {
@@ -473,7 +514,7 @@ setLang(S.lang || ((navigator.languages || [navigator.language]).map(l => l.slic
 $('lang').onchange = e => { if (speak) speechSynthesis.cancel(); S.lang = e.target.value; save(); setLang(S.lang); drawBorders(); render(); };
 document.querySelectorAll('.back').forEach(b => b.onclick = () => go(b.dataset.step));
 document.querySelector('.seg').onclick = e => { const k = e.target.dataset.kind; if (k) { S.draft.kind = k; if (k === 'blue') { const p = spot(); S.draft.mins = p && p.rule && p.rule.p[0].k === 'blue' && p.rule.p[0].m || 120; } save(); rZone(); } };
-document.querySelector('.want').onclick = e => { const w = (e.target.closest('button') || e.target).dataset.want; if (w) { want = w; look = null; lookReq++; eye.remove(); map.closePopup(); $('panel').scrollTop = 0; if (w === 'site' && map.getZoom() > 11) map.setZoom(11); drawZones(); rFind(); } };
+document.querySelector('.want').onclick = e => { const w = (e.target.closest('button') || e.target).dataset.want; if (w) { want = w; look = null; lookReq++; eye.remove(); map.closePopup(); $('panel').scrollTop = 0; if (w === 'site' && map.getZoom() > 11) map.setZoom(11); if (w === 'risk' && map.getZoom() > 13) map.setZoom(13); drawZones(); rFind(); } };
 $('look-park').onclick = () => useSpot(look);
 $('less').onclick = () => bump(-15); $('more').onclick = () => bump(15);
 function bump(n) { const d = S.draft; d.mins = Math.max(15, Math.min(1440, (n > 0 ? Math.floor(d.mins / 15) : Math.ceil(d.mins / 15)) * 15 + n)); save(); rZone(); }

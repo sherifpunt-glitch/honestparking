@@ -25,6 +25,10 @@ Borders: bmesuere/belgium-topojson (CC0). Map: Leaflet (BSD-2), OpenStreetMap co
 
 Car parks: `tools/build-parks.py` merges city lists with those of Q-Park, Indigo and Interparking. Their files on transportdata.be state no licence. Safety: only Ghent publishes thefts from cars per neighbourhood. The app shows the count and never calls a place safe. Google reviews may not be copied, so the app only links to them.
 
+Charging points: `tools/build-chargers.py` merges the open files of Mobiflow, Road (E-Flux) and Indigo with the lists of Ghent and Brussels. Chargers at private homes are left out. Starting a charge needs a contract with the charging companies (OCPI roaming), so the app leads to the company's own app, website or phone.
+
+Theft risk: high, medium or low compares Ghent's neighbourhoods with each other, by the number of thefts from cars the police counted. Everywhere else the app says there is no data.
+
 ## Safety sign and shared warnings
 
 The card shows one sign: warnings from drivers within 300 m first, otherwise Ghent's police count compared between neighbourhoods, otherwise "no figures". It never says "safe".

@@ -6,7 +6,7 @@ on:
     - cron: '17 2 * * *'
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/update.yml', 'tools/build-zones.py', 'tools/build-meters.py', 'tools/build-parks.py', 'tools/check-update.js']
+    paths: ['.github/workflows/update.yml', 'tools/build-zones.py', 'tools/build-meters.py', 'tools/build-parks.py', 'tools/build-chargers.py', 'tools/check-update.js']
 permissions:
   contents: write
   pages: write
@@ -27,6 +27,8 @@ jobs:
         run: python3 tools/build-meters.py || (sleep 60 && python3 tools/build-meters.py)
       - name: Car parks and police counts
         run: python3 tools/build-parks.py
+      - name: Charging points
+        run: python3 tools/build-chargers.py
       - name: Check, and list the changes
         run: node tools/check-update.js
       - name: Publish
