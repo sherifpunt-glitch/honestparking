@@ -115,3 +115,10 @@ test("'usually free' is only said in cities whose centre is mapped without gaps"
   const list = src('app.js').match(/const ZONED = \[([^\]]*)\]/)[1].replace(/'/g, '').split(', '), centre = { Gent: [51.051, 3.725], Antwerpen: [51.217, 4.408], Namen: [50.465, 4.865] };
   for (const n of list) for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) assert.ok(at(centre[n][0] + i * .001, centre[n][1] + j * .0016).rule, n);
 });
+test('ways to pay: every offered app has a real store page, and unknown towns say so', () => {
+  for (const t of towns) { const w = L.payWays(t); assert.ok(w.apps.length); for (const a of w.apps) { assert.match(L.appLink(a, false), /^https:\/\/apps\.apple\.com\/be\/app\/id\d{9,10}$/); assert.match(L.appLink(a, true), /^https:\/\/play\.google\.com\/store\//); } }
+  const w = n => L.payWays(towns.find(t => t.nl === n));
+  assert.ok(w('Gent').known && w('Elsene').known && w('Luik').known && w('Bergen').known && w('Namen').known && w('Antwerpen').known); assert.ok(!w('Leuven').known); assert.ok(!w('Bergen').apps.includes('Seety'));
+  const s = { start: 0, end: 36e5, plate: '1ABC234', kind: 'paid' };
+  assert.match(L.ics({ ...s, way: 'app', app: 'Seety' }), /Stop your session in Seety/); assert.match(L.ics({ ...s, way: 'meter' }), /paid time runs out/); assert.match(L.ics(s), /Text Q to 4411/);
+});

@@ -52,6 +52,22 @@
   const showPlate = p => standardPlate(p) ? clean(p).replace(/^(.)(...)(...)$/, '$1-$2-$3') : clean(p);
   const smsStart = (zone, plate) => `${clean(zone)} ${clean(plate)}`;
   const smsLink = body => `sms:4411?&body=${encodeURIComponent(body)}`; // "?&" is read by both iOS and Android
+  // Ways to pay on the street, from the cities' own pages (December 2026):
+  // parking.brussels/en/park-your-car/pay-your-parking, slimnaarantwerpen.be/en/onstreet/sms-app, namur.be (6 nouvelles applications),
+  // stad.gent (parkeren-op-straat-betalen-automaat-gsm), liege.be (stationnement-payant-sur-voirie), mons.be (parkings-payants-en-voirie).
+  // `also` lists accepted apps whose store page we did not verify, so they get no link. The 4411 app is moving to EasyPark; the 4411 text stays.
+  const PAY = {
+    Brussels: { apps: ['EasyPark', 'Seety', 'Indigo Neo'], also: ['Autlo', 'Cogo'] },
+    Gent: { apps: ['EasyPark', 'Seety', 'Indigo Neo', 'Yellowbrick'], also: ['ParkD', 'Xparc'], meter: 'card' },
+    Antwerpen: { apps: ['EasyPark', 'Seety', 'Yellowbrick'], also: ['ParkD'], meter: 'card' },
+    Namen: { apps: ['EasyPark', 'Seety', 'Indigo Neo', 'Yellowbrick'], also: ['Xparc'] },
+    Luik: { apps: ['EasyPark', 'Seety', 'Yellowbrick'], also: [], meter: 'coins' },
+    Bergen: { apps: ['EasyPark', 'Yellowbrick'], also: [], meter: 'bank' },
+  };
+  const payWays = town => { const w = town && PAY[town.region === '04000' ? 'Brussels' : town.nl]; return w ? { known: true, ...w } : { known: false, apps: ['EasyPark', 'Seety', 'Indigo Neo', 'Yellowbrick'], also: [] }; };
+  // Store pages: they show Open when the app is installed, and never lead to a copycat app.
+  const APPLE = { EasyPark: 449594317, Seety: 1138482208, 'Indigo Neo': 1109398417, Yellowbrick: 394867179 };
+  const appLink = (app, android) => android ? app === 'Seety' ? 'https://play.google.com/store/apps/details?id=com.sparks' : `https://play.google.com/store/search?c=apps&q=${encodeURIComponent(app + ' parking')}` : `https://apps.apple.com/be/app/id${APPLE[app]}`;
   // Parking disc: the arrow goes on the half-hour mark that follows arrival.
   function discTime(d) { const x = new Date(d); x.setSeconds(0, 0); const m = x.getMinutes(); x.setMinutes(m === 0 || m === 30 ? m : m < 30 ? 30 : 60); return x; }
   // Zone codes this person used close by before, newest first, one line per code.
@@ -218,9 +234,9 @@
   function ics(s) {
     const f = t => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '');
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Honestparking//EN', 'BEGIN:VEVENT', `UID:${s.start}@honestparking`, `DTSTAMP:${f(s.start)}`, `DTSTART:${f(s.end)}`, `DTEND:${f(s.end + 3e5)}`,
-      `SUMMARY:${tr('Back at the car: {0}', showPlate(s.plate))}`, `DESCRIPTION:${s.kind === 'paid' ? tr('Text Q to 4411 to stop paying.') : s.kind === 'blue' ? tr('Your parking disc runs out.') : ''}`,
+      `SUMMARY:${tr('Back at the car: {0}', showPlate(s.plate))}`, `DESCRIPTION:${s.kind === 'paid' && s.way === 'app' ? tr('Stop your session in {0}.', s.app) : s.kind === 'paid' && s.way === 'meter' ? tr('Your paid time runs out.') : s.kind === 'paid' ? tr('Text Q to 4411 to stop paying.') : s.kind === 'blue' ? tr('Your parking disc runs out.') : ''}`,
       'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', `DESCRIPTION:${tr('Parking ends in 10 minutes')}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   }
-  const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
+  const api = { loadTowns, locate, distance, clean, standardPlate, showPlate, smsStart, smsLink, payWays, appLink, discTime, knownCodes, ics, loadZones, status, describe, holiday, cost, quote, prices, card, money, parkingAt, find, codeWarning, span };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

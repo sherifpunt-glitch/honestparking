@@ -18,7 +18,7 @@ nav svg{width:1.75rem;height:1.75rem;fill:none;stroke:currentColor;stroke-width:
 nav button[aria-current]{background:var(--brand);color:#fff}nav button[aria-current] svg{color:var(--sun)}
 /* Phones: the map fills the top, and a sheet slides over it from below. Forms get the whole screen. */
 main{flex:1;position:relative;min-height:0;overflow:hidden;--sheet:50%}
-@media(max-width:759px){body:is([data-step=zone],[data-step=review],[data-step=sent],[data-step=plates],[data-step=history]){& :is(#map,#top,#locate,#grip){display:none}& #panel{height:100%;border-radius:0;box-shadow:none;padding-top:18px}}}
+@media(max-width:759px){body:is([data-step=zone],[data-step=pay],[data-step=review],[data-step=sent],[data-step=plates],[data-step=history]){& :is(#map,#top,#locate,#grip){display:none}& #panel{height:100%;border-radius:0;box-shadow:none;padding-top:18px}}}
 #map{background:var(--land);z-index:0;font:inherit;position:absolute;inset:0 0 calc(var(--sheet) - 26px)}
 #panel{padding:0 16px 32px;position:absolute;inset:auto 0 0;margin:0 auto;max-width:640px;height:var(--sheet);overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-radius:26px 26px 0 0;box-shadow:0 -4px 22px #0b313830;z-index:3;transition:height .22s ease-out}
 .full #panel{height:calc(100% - 10px)}
@@ -93,4 +93,8 @@ ul{list-style:none;margin:0 0 12px;padding:0}li{display:flex;flex-wrap:wrap;gap:
 :root[data-size="2"] body[data-step=where] main{--sheet:62%}:root[data-size="2"] #yes{position:static;box-shadow:none}}
 .leaflet-container .leaflet-control-attribution{font-size:12px;padding:1px 6px;margin:0}
 /* Send the text first, confirm second: only the first step is yellow */
+#ways{display:grid;gap:12px;margin-top:14px}#ways button{display:grid;grid-template-columns:40px 1fr;gap:0 14px;text-align:left;justify-items:start;padding:14px 16px 11px;border-color:var(--hair);background:var(--fill);color:var(--ink);border-radius:20px}#ways svg{grid-row:span 2;width:38px;fill:none;stroke:var(--link);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}#ways b{font-size:1.25rem}#ways span{font-weight:400;font-size:1.0625rem;color:var(--soft)}
+#ways [aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}#ways [aria-pressed=true] svg{stroke:var(--sun)}#ways [aria-pressed=true] span{color:#fff}.note:empty{display:none}
+#hand .sms{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-bottom:10px}#hand .sms span{flex:1 0 100%}#hand .sms b{flex:1 0 auto;max-width:100%}#sms-box[hidden],#sms-open[hidden]{display:none}
 #sms-copy{margin-top:12px}.next{margin-top:26px;min-height:64px;border-radius:32px;font-size:1.1875rem;background:var(--brand);border-color:var(--brand);color:#fff}
+:root[data-size="2"] #v-active .dial{width:236px}:root[data-size="2"] #v-active .mid{inset:12%}

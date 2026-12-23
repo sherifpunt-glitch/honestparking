@@ -118,10 +118,10 @@ function note(t, warn) { $('where-note').textContent = t; $('where-note').classN
 /* ---------- rendering ---------- */
 function render() {
   const s = S.session, cur = view !== 'park' ? view : s ? (s.state === 'active' ? 'active' : 'sent') : S.step;
-  if (document.body.dataset.step !== cur) { document.body.dataset.step = cur; map.invalidateSize({ pan: false }); }
-  for (const v of ['where', 'zone', 'review', 'sent', 'active', 'find', 'plates', 'history']) $('v-' + v).hidden = v !== cur;
+  if (document.body.dataset.step !== cur) { document.body.dataset.step = cur; map.invalidateSize({ pan: false }); $('panel').scrollTop = 0; }
+  for (const v of ['where', 'zone', 'pay', 'review', 'sent', 'active', 'find', 'plates', 'history']) $('v-' + v).hidden = v !== cur;
   document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  ({ where: rWhere, zone: rZone, review: rReview, sent: rSent, active: rActive, find: rFind, plates: rPlates, history: rHist })[cur]();
+  ({ where: rWhere, zone: rZone, pay: rPay, review: rReview, sent: rSent, active: rActive, find: rFind, plates: rPlates, history: rHist })[cur]();
 }
 function go(step) { sheet(false); S.step = step; if (step === 'review') ticks = {}; save(); render(); showMap(step === 'where'); drawZones(); $('panel').scrollTop = 0; }
 
@@ -144,17 +144,13 @@ function rWhere() {
 function rZone() {
   const d = S.draft, blue = d.kind === 'blue', free = d.kind === 'free'; $('zone-err').textContent = '';
   document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === d.kind));
-  $('paid-only').hidden = d.kind !== 'paid'; $('blue-only').hidden = !blue; $('free-only').hidden = !free;
-  if (document.activeElement !== $('zone')) $('zone').value = d.zone;
+  $('review').textContent = d.kind === 'paid' ? tr('Choose how to pay') : tr('Check everything'); $('blue-only').hidden = !blue; $('free-only').hidden = !free;
   rDial(); $('less').disabled = d.mins <= 15; $('more').disabled = d.mins >= 1440;
   $('mins-label').textContent = blue ? tr('How long does the sign allow?') : free ? tr('When should we remind you?') : tr('How long are you staying?');
   $('plate').replaceChildren(...(S.plates.length ? S.plates.map(p => el('option', { value: p.num, textContent: L_.showPlate(p.num) + (p.name ? ` (${p.name})` : ''), selected: p.num === d.plate })) : [el('option', { value: '', textContent: tr('No plate saved yet') })]));
   $('plate').hidden = !S.plates.length;
   if (S.plates.length && !S.plates.some(p => p.num === d.plate)) d.plate = S.plates[0].num;
   const p = spot(); $('info').hidden = !townOf(); if (townOf()) drawCard($('info'), p, townOf(), true); rCost();
-  const used = L_.knownCodes(S.history, S.loc && S.loc.lat ? S.loc : null).slice(0, 2).map(h => [h.zone, tr('used here {0}', new Date(h.start).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' }))]);
-  const close = p ? p.meters.filter(m => !used.some(u => u[0] === m.code)).slice(0, 3).map(m => [m.code, `${m.address}, ${Math.round(m.metres / 5) * 5} m`]) : [];
-  $('known').replaceChildren(...[...used, ...close].map(([code, why]) => { const b = el('button', { onclick() { d.zone = code; save(); rZone(); } }, el('b', { textContent: code }), ' ' + why); b.setAttribute('aria-pressed', L_.clean(d.zone) === code); return b; }));
   $('quick').replaceChildren(...[30, 60, 120, 180].map(m => { const b = el('button', { textContent: m < 60 ? `${m} min` : `${m / 60} ${I18N.lang === 'nl' ? 'u' : 'h'}`, onclick() { d.mins = m; save(); rZone(); } }); b.setAttribute('aria-pressed', d.mins === m); return b; }));
 }
 // The round dial: one full turn is the longest stay here, or 4 hours.
@@ -185,43 +181,87 @@ const about = q => q.eur ? q.exact ? tr('About {0}', L_.money(q.eur)) : tr('At m
 function rCost() {
   const d = S.draft, q = estimate(); $('cost').hidden = d.kind !== 'paid';
   $('cost').className = q && q.over ? 'cost warn' : 'cost';
-  $('cost').replaceChildren(...(!q ? [tr('The price is on the parking meter.')] : q.over ? [tr('Too long. You can stay {0} at most here.', L_.span(q.over))] : [el('b', { textContent: about(q) }), ` ${tr('for {0}', L_.span(d.mins))}${q.ticket && !q.eur ? tr(', with a free ticket') : ''}. ${tr('Texting adds €0.15 per message.')}`]));
+  $('cost').replaceChildren(...(!q ? [tr('The price is on the parking meter.')] : q.over ? [tr('Too long. You can stay {0} at most here.', L_.span(q.over))] : [el('b', { textContent: about(q) }), ` ${tr('for {0}', L_.span(d.mins))}${q.ticket && !q.eur ? tr(', with a free ticket') : ''}.`]));
+}
+// How to pay. The app never takes money itself: it hands over to 4411, a parking app or the meter.
+const wayOf = o => o.way || 'sms', android = /Android/.test(navigator.userAgent);
+function rPay() {
+  const d = S.draft, t = townOf(), w = L_.payWays(t), p = spot(), q = estimate();
+  if (d.app && !w.apps.includes(d.app)) d.app = '';
+  $('pay-err').textContent = '';
+  $('pay-cost').hidden = !q; if (q) $('pay-cost').replaceChildren(el('b', { textContent: about(q) }), ` ${tr('for {0}', L_.span(d.mins))}.`);
+  document.querySelectorAll('[data-way]').forEach(b => b.setAttribute('aria-pressed', b.dataset.way === d.way));
+  $('way-sms').textContent = tr('Usually on your phone bill, plus €0.15 per text. Needs a Belgian number.');
+  $('way-app').textContent = tr('{0}. The app may add its own fee.', w.apps.join(', '));
+  $('way-meter').textContent = w.meter === 'card' ? tr('Bank card only, no cash.') : w.meter === 'coins' ? tr('Coins are accepted.') : w.meter === 'bank' ? tr('Bank cards are accepted.') : tr('Look at the meter to see how you can pay.');
+  $('pay-app').hidden = d.way !== 'app'; $('paid-only').hidden = !d.way || d.way === 'meter';
+  $('apps').replaceChildren(...w.apps.map(a => { const b = el('button', { textContent: a, onclick() { d.app = a; save(); rPay(); } }); b.setAttribute('aria-pressed', d.app === a); return b; }));
+  $('apps-also').textContent = w.also.length ? tr('Also accepted here: {0}.', w.also.join(', ')) : '';
+  $('pay-src').textContent = w.known ? tr('Based on the official parking pages for {0}, checked in December 2026. The meter has the last word.', tn(t)) : tr('We could not check which ways work in {0}. Look for the logos and 4411 on the meter first.', tn(t));
+  if (document.activeElement !== $('zone')) $('zone').value = d.zone;
+  const used = L_.knownCodes(S.history, S.loc && S.loc.lat ? S.loc : null).slice(0, 2).map(h => [h.zone, tr('used here {0}', new Date(h.start).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' }))]);
+  const close = p ? p.meters.filter(m => !used.some(u => u[0] === m.code)).slice(0, 3).map(m => [m.code, `${m.address}, ${Math.round(m.metres / 5) * 5} m`]) : [];
+  $('known').replaceChildren(...[...used, ...close].map(([code, why]) => { const b = el('button', { onclick() { d.zone = code; save(); rPay(); } }, el('b', { textContent: code }), ' ' + why); b.setAttribute('aria-pressed', L_.clean(d.zone) === code); return b; }));
 }
 function rReview() {
   const d = S.draft, blue = d.kind === 'blue', now = Date.now();
   const place = tn(townOf()) + (S.loc.street ? `, ${S.loc.street}` : '');
-  const rows = [['place', tr('Your car is in'), place], blue ? ['zone', tr('The sign shows a blue zone, maximum'), L_.span(d.mins)] : d.kind === 'free' ? ['zone', tr('No sign or blue line says otherwise'), tr('Free here')] : ['zone', tr('Zone code on the meter'), L_.clean(d.zone)], ['plate', tr('Plate on the car'), L_.showPlate(d.plate)]];
+  const rows = [['place', tr('Your car is in'), place], blue ? ['zone', tr('The sign shows a blue zone, maximum'), L_.span(d.mins)] : d.kind === 'free' ? ['zone', tr('No sign or blue line says otherwise'), tr('Free here')] : ['zone', tr('Zone code on the meter'), wayOf(d) === 'meter' ? '' : L_.clean(d.zone)], ['plate', tr('Plate on the car'), L_.showPlate(d.plate)]].filter(r => r[2]);
+  $('review-back').dataset.step = d.kind === 'paid' ? 'pay' : 'zone';
   $('checks').replaceChildren(...rows.map(([k, label, val]) => el('label', { htmlFor: 'c-' + k }, el('input', { type: 'checkbox', id: 'c-' + k, checked: !!ticks[k], onchange() { ticks[k] = this.checked; $('start').disabled = !rows.every(r => ticks[r[0]]); } }), el('span', { textContent: label }), el('b', { textContent: val }))));
   const odd = !L_.standardPlate(d.plate) ? tr('This plate does not follow the current Belgian format (1-ABC-234). That is fine for older, personalised or foreign plates, but read it twice.') + ' ' : '';
-  $('review-note').textContent = odd + (blue ? tr('Set your parking disc to {0}, the half-hour mark after you arrived.', hm(L_.discTime(now))) : d.kind === 'free' ? tr('We remind you at {0}. Nothing is paid or sent.', hm(now + d.mins * 6e4)) : (estimate() ? `${about(estimate())} ${tr('for {0}', L_.span(d.mins))}. ` : '') + tr('We remind you at {0}. You pay until you stop.', hm(now + d.mins * 6e4)));
+  $('review-note').textContent = odd + (blue ? tr('Set your parking disc to {0}, the half-hour mark after you arrived.', hm(L_.discTime(now))) : d.kind === 'free' ? tr('We remind you at {0}. Nothing is paid or sent.', hm(now + d.mins * 6e4)) : (estimate() ? `${about(estimate())} ${tr('for {0}', L_.span(d.mins))}. ` : '') + (wayOf(d) === 'meter' ? tr('We remind you at {0}.', hm(now + d.mins * 6e4)) : tr('We remind you at {0}. You pay until you stop.', hm(now + d.mins * 6e4))));
   const p = spot(), st = p && p.rule && L_.status(p.rule, new Date()), sure = p && p.rule && !p.other.length, listed = sure && { blue: 'blue', free: 'free', paid: 'paid' }[p.rule.p[0].k], max = sure && d.kind === p.rule.p[0].k && p.rule.p[0].m;
-  const warn = [d.kind === 'paid' ? L_.codeWarning(zones, d.zone, S.loc, townOf()) : '', max && d.mins > max ? tr('The longest stay here is {0} during the controlled hours.', L_.span(max)) : '', listed && listed !== d.kind && !(d.kind === 'free' && st.kind === 'freenow') ? tr('The official map lists this spot as: {0}.', tr(p.rule.p[0].t).toLowerCase()) : '', sure && p.rule.p[0].k === 'closed' ? tr('The official map says: {0}.', tr(p.rule.p[0].t).toLowerCase()) : '', d.kind === 'free' && st && st.kind === 'freenow' && now + d.mins * 6e4 > st.at ? tr('Free only until {0}.', st.until) : ''].filter(Boolean).join(' ');
+  const warn = [d.kind === 'paid' && wayOf(d) !== 'meter' && L_.clean(d.zone) ? L_.codeWarning(zones, d.zone, S.loc, townOf()) : '', max && d.mins > max ? tr('The longest stay here is {0} during the controlled hours.', L_.span(max)) : '', listed && listed !== d.kind && !(d.kind === 'free' && st.kind === 'freenow') ? tr('The official map lists this spot as: {0}.', tr(p.rule.p[0].t).toLowerCase()) : '', sure && p.rule.p[0].k === 'closed' ? tr('The official map says: {0}.', tr(p.rule.p[0].t).toLowerCase()) : '', d.kind === 'free' && st && st.kind === 'freenow' && now + d.mins * 6e4 > st.at ? tr('Free only until {0}.', st.until) : ''].filter(Boolean).join(' ');
   $('review-warn').textContent = warn; $('review-warn').hidden = !warn;
-  $('start').textContent = blue ? tr('My disc is set, start the timer') : d.kind === 'free' ? tr('Remember my car') : tr('Prepare the text to 4411');
+  $('start').textContent = blue ? tr('My disc is set, start the timer') : d.kind === 'free' ? tr('Remember my car') : wayOf(d) === 'app' ? tr('Next: pay in {0}', d.app) : wayOf(d) === 'meter' ? tr('Next: pay at the meter') : tr('Prepare the text to 4411');
   $('start').disabled = !rows.every(r => ticks[r[0]]);
 }
 function rSent() {
-  const s = S.session, stop = s.state === 'stopping', body = stop ? 'Q' : L_.smsStart(s.zone, s.plate);
+  const s = S.session, stop = s.state === 'stopping', way = wayOf(s), sms = way === 'sms';
+  for (const id of ['sms-box', 'sms-copy', 'sent-note']) $(id).hidden = !sms;
+  $('hand').hidden = sms; $('confirmed').className = 'wide next'; $('sms-open').hidden = false; $('sms-open').target = sms ? '' : '_blank'; $('sms-open').rel = 'noopener';
+  if (!sms) return rHand(s, stop, way);
+  $('sms-open').textContent = tr('Open the text message');
+  const body = stop ? 'Q' : L_.smsStart(s.zone, s.plate);
   $('sent-title').textContent = stop ? tr('Stop paying') : tr('Send this text');
   $('sent-text').textContent = stop ? tr('Send Q, then wait for the reply. Until 4411 confirms, assume you are still paying.') : tr('Nothing is paid until 4411 replies. Check that the plate in the reply is yours.');
   $('sms-body').textContent = body; $('sms-open').href = L_.smsLink(body);
   $('confirmed').textContent = stop ? tr('Yes, 4411 says it stopped') : tr('Yes, 4411 confirmed');
   $('cancel').textContent = stop ? tr('I am staying longer') : tr('I did not send it, go back');
 }
+// The same step for a parking app or the meter: what to type there, then a clear yes.
+function rHand(s, stop, way) {
+  const line = (k, v) => { const b = el('button', { className: 'quiet', textContent: tr('Copy'), onclick: () => copy(L_.clean(v), tr('Copied')) }); b.setAttribute('aria-label', `${tr('Copy')}: ${k}`); return el('div', { className: 'sms' }, el('span', { textContent: k }), el('b', { textContent: v }), ...(way === 'app' ? [b] : [])); };
+  const rows = stop ? [] : [line(tr('Licence plate'), L_.showPlate(s.plate)), ...(s.zone ? [line(tr('Zone code'), s.zone)] : []), ...(way === 'meter' ? [line(tr('Time to pay for'), L_.span(s.mins) + (s.eur ? ` (${s.eurExact ? '' : '≤ '}${L_.money(s.eur)})` : ''))] : [])];
+  $('hand').replaceChildren(...rows);
+  if (way === 'app') {
+    $('sent-title').textContent = stop ? tr('Stop in {0}', s.app) : tr('Pay in {0}', s.app);
+    $('sent-text').textContent = stop ? tr('Open the app and stop your session there. Until the app says it stopped, assume you are still paying.') : tr('Open the app, check the plate and the zone, and start. Then come back here. Your bank card stays in that app: we never see it.');
+    $('sms-open').textContent = tr('Open {0}', s.app); $('sms-open').href = L_.appLink(s.app, android);
+    $('confirmed').textContent = stop ? tr('Yes, it has stopped') : tr('Yes, my session has started');
+  } else {
+    $('sent-title').textContent = tr('Pay at the meter');
+    $('sent-text').textContent = (s.meter ? tr('The closest meter is at {0}, about {1} m away.', s.meter.address, Math.round(s.meter.metres / 5) * 5) + ' ' : '') + tr('Type your plate, choose your time and pay. Keep the ticket if you get one.');
+    $('sms-open').hidden = !s.meter; if (s.meter) { $('sms-open').textContent = tr('Walk to the meter'); $('sms-open').href = `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${s.meter.lat},${s.meter.lon}`; } else $('confirmed').className = 'go';
+    $('confirmed').textContent = tr('Yes, I have paid');
+  }
+  $('cancel').textContent = stop ? tr('I am staying longer') : tr('I did not pay, go back');
+}
 function rActive() {
-  const s = S.session, paid = s.kind === 'paid', free = s.kind === 'free', left = s.end - Date.now(), late = left <= 0, m = Math.ceil(Math.abs(left) / 6e4);
+  const s = S.session, meter = wayOf(s) === 'meter' && s.kind === 'paid', paid = s.kind === 'paid', free = s.kind === 'free', left = s.end - Date.now(), late = left <= 0, m = Math.ceil(Math.abs(left) / 6e4);
   $('v-active').className = late ? 'late' : '';
-  $('act-lead').textContent = late ? (free ? tr('Reminder was') : tr('Over time by')) : paid || free ? tr('Reminder in') : tr('Disc time left');
+  $('act-lead').textContent = late ? (free ? tr('Reminder was') : tr('Over time by')) : meter ? tr('Paid time left') : paid || free ? tr('Reminder in') : tr('Disc time left');
   $('count').textContent = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   $('fill').style.strokeDasharray = `${Math.max(0, Math.min(100, late ? 100 : left / (s.end - s.start) * 100))} 100`;
-  $('act-text').textContent = `${s.place}${s.zone ? `, ${tr('zone {0}', s.zone)}` : ''}. ${late ? (paid ? tr('You may still be paying: go and stop it.') : free ? tr('Your reminder time has passed.') : tr('Move your car now.')) : tr('Be back by {0}.', hm(s.end))}`;
-  const q = paid && s.rule && L_.quote(s.rule, s.start, Math.max(1, Math.ceil((Date.now() - s.start) / 6e4)), true);
+  $('act-text').textContent = `${s.place}${s.zone ? `, ${tr('zone {0}', s.zone)}` : ''}. ${late ? (meter ? tr('Move your car now, or pay again at the meter.') : paid ? tr('You may still be paying: go and stop it.') : free ? tr('Your reminder time has passed.') : tr('Move your car now.')) : tr('Be back by {0}.', hm(s.end))}`;
+  const q = paid && !meter && s.rule && L_.quote(s.rule, s.start, Math.max(1, Math.ceil((Date.now() - s.start) / 6e4)), true);
   $('act-cost').hidden = !q || q.eur === null; if (q && q.eur !== null) $('act-cost').replaceChildren(tr('Cost so far:') + ' ', el('b', { textContent: about(q).toLowerCase() }));
   $('act-plate').textContent = L_.showPlate(s.plate);
-  $('stop').textContent = paid ? tr('Stop parking') : tr('I have left the spot');
-  $('plus').hidden = s.kind === 'blue'; $('ics').hidden = preview;
+  $('stop').textContent = paid && !meter ? tr('Stop parking') : tr('I have left the spot');
+  $('plus').hidden = s.kind === 'blue' || meter; $('ics').hidden = preview;
   $('walk').hidden = !s.loc.lat; if (s.loc.lat) $('walk').href = `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${s.loc.lat},${s.loc.lon}`;
-  $('act-note').textContent = paid ? tr('This reminder does not stop your payment, and it does not extend the maximum stay on the sign.') : free ? tr('Free parking: nothing to stop or pay.') : tr('Disc set to {0}.', hm(s.disc));
+  $('act-note').textContent = meter ? tr('This timer is not your ticket. To stay longer, pay again at the meter, up to the longest stay on the sign.') : paid ? tr('This reminder does not stop your payment, and it does not extend the maximum stay on the sign.') : free ? tr('Free parking: nothing to stop or pay.') : tr('Disc set to {0}.', hm(s.disc));
 }
 function rPlates() {
   $('plate-list').replaceChildren(...S.plates.map(p => el('li', {}, el('div', { className: 'plate', textContent: L_.showPlate(p.num) }), el('div', { textContent: p.name || '' }),
@@ -230,7 +270,7 @@ function rPlates() {
 }
 function rHist() {
   $('clear').hidden = !S.history.length;
-  $('hist').replaceChildren(...(S.history.length ? S.history.map(h => el('li', {}, el('div', {}, el('b', { textContent: h.place }), el('small', { textContent: `${new Date(h.start).toLocaleDateString(I18N.locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${[tr('{0} to {1}|clock', hm(h.start), hm(h.stop)), h.zone ? tr('zone {0}', h.zone) : h.kind === 'free' ? tr('free|history') : tr('blue disc|history'), h.eur && tr('about {0}|history', L_.money(h.eur))].filter(Boolean).join(', ')}` })), el('div', { className: 'plate', textContent: L_.showPlate(h.plate) }))) : [el('li', { textContent: tr('Nothing yet. Finished parking shows up here, handy if you need to contest a fine.') })]));
+  $('hist').replaceChildren(...(S.history.length ? S.history.map(h => el('li', {}, el('div', {}, el('b', { textContent: h.place }), el('small', { textContent: `${new Date(h.start).toLocaleDateString(I18N.locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${[tr('{0} to {1}|clock', hm(h.start), hm(h.stop)), h.zone ? tr('zone {0}', h.zone) : h.kind === 'paid' ? tr('paid|history') : h.kind === 'free' ? tr('free|history') : tr('blue disc|history'), h.eur && tr('about {0}|history', L_.money(h.eur))].filter(Boolean).join(', ')}` })), el('div', { className: 'plate', textContent: L_.showPlate(h.plate) }))) : [el('li', { textContent: tr('Nothing yet. Finished parking shows up here, handy if you need to contest a fine.') })]));
 }
 
 /* ---------- zone details and finder ---------- */
@@ -298,11 +338,12 @@ function rSources() { $('sources').replaceChildren(...Object.values(zones.src).m
 /* ---------- session ---------- */
 function begin(state) {
   const d = S.draft, now = Date.now(), blue = d.kind === 'blue', disc = blue ? +L_.discTime(now) : null;
-  S.session = { state, kind: d.kind, zone: d.kind === 'paid' ? L_.clean(d.zone) : '', plate: d.plate, mins: d.mins, start: now, disc, end: (disc || now) + d.mins * 6e4, loc: { ...S.loc }, place: tn(townOf()) + (S.loc.street ? `, ${S.loc.street}` : ''), warned: 0, rule: (estimate() || {}).rule };
+  const paid = d.kind === 'paid', way = paid ? wayOf(d) : '', q = estimate() || {}, m = way === 'meter' && (spot() || { meters: [] }).meters[0];
+  S.session = { state, kind: d.kind, way, app: way === 'app' ? d.app : '', eur: q.eur || 0, eurExact: !!q.exact, meter: m && m.metres < 400 ? { address: m.address, metres: m.metres, lat: m.lat, lon: m.lon } : null, zone: paid && way !== 'meter' ? L_.clean(d.zone) : '', plate: d.plate, mins: d.mins, start: now, disc, end: (disc || now) + d.mins * 6e4, loc: { ...S.loc }, place: tn(townOf()) + (S.loc.street ? `, ${S.loc.street}` : ''), warned: 0, rule: q.rule };
   save(); showMap(); render(); $('panel').scrollTop = 0;
 }
 function finish() {
-  const s = S.session, q = s.kind === 'paid' && s.rule && L_.quote(s.rule, s.start, Math.max(1, Math.ceil((Date.now() - s.start) / 6e4)), true);
+  const s = S.session, q = s.kind === 'paid' && wayOf(s) === 'meter' ? s.rule && { eur: s.eur } : s.kind === 'paid' && s.rule && L_.quote(s.rule, s.start, Math.max(1, Math.ceil((Date.now() - s.start) / 6e4)), true);
   S.history.unshift({ eur: q ? q.eur : null, start: s.start, stop: Date.now(), place: s.place, kind: s.kind, zone: s.zone, plate: s.plate, pos: s.loc.lat ? { lat: s.loc.lat, lon: s.loc.lon } : null });
   S.history = S.history.slice(0, 200); S.session = null; S.loc = null; S.step = 'where'; S.draft.zone = '';
   save(); drawBorders(); drawDots(); showMap(); render(); toast(tr('Parking finished and saved in History'));
@@ -385,15 +426,21 @@ $('zone').oninput = e => { S.draft.zone = e.target.value; save(); };
 $('plate').onchange = e => { S.draft.plate = e.target.value; save(); };
 $('add-plate').onclick = () => { view = 'plates'; render(); $('p-num').focus(); };
 $('review').onclick = () => {
-  const d = S.draft, err = d.kind === 'paid' && L_.clean(d.zone).length < 2 ? tr('Fill in the zone code from the parking meter.') : !d.plate || !S.plates.length ? tr('Add your licence plate first.') : !(d.mins >= 5 && d.mins <= 1440) ? tr('Choose how long you are staying.') : '';
-  $('zone-err').textContent = err; if (!err) go('review');
+  const d = S.draft, err = !d.plate || !S.plates.length ? tr('Add your licence plate first.') : !(d.mins >= 5 && d.mins <= 1440) ? tr('Choose how long you are staying.') : '';
+  $('zone-err').textContent = err; if (!err) go(d.kind === 'paid' ? 'pay' : 'review');
+};
+$('ways').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.draft.way = b.dataset.way; save(); rPay(); };
+$('pay-next').onclick = () => {
+  const d = S.draft, err = !d.way ? tr('Choose how you want to pay.') : d.way === 'app' && !d.app ? tr('Choose your parking app.') : d.way === 'sms' && L_.clean(d.zone).length < 2 ? tr('Fill in the zone code from the parking meter.') : '';
+  $('pay-err').textContent = err; if (!err) go('review');
 };
 $('start').onclick = () => { askNotify(); begin(S.draft.kind === 'paid' ? 'sent' : 'active'); };
-$('sms-open').onclick = e => { if (preview) { e.preventDefault(); toast(tr('This preview cannot open your messages app. Copy the text instead.')); } };
-$('sms-copy').onclick = async () => { try { await navigator.clipboard.writeText($('sms-body').textContent); toast(tr('Copied. Send it to 4411.')); } catch { toast(tr('Copying is blocked here. Type the text over.')); } };
+$('sms-open').onclick = e => { if (preview && wayOf(S.session) === 'sms') { e.preventDefault(); toast(tr('This preview cannot open your messages app. Copy the text instead.')); } };
+async function copy(text, done) { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(tr('Copying is blocked here. Type the text over.')); } }
+$('sms-copy').onclick = () => copy($('sms-body').textContent, tr('Copied. Send it to 4411.'));
 $('confirmed').onclick = () => { const s = S.session; if (s.state === 'stopping') return finish(); s.state = 'active'; s.start = Date.now(); s.end = s.start + s.mins * 6e4; save(); render(); };
-$('cancel').onclick = () => { if (S.session.state === 'stopping') S.session.state = 'active'; else { S.session = null; S.step = 'zone'; } save(); showMap(); render(); };
-$('stop').onclick = () => { if (S.session.kind !== 'paid') return finish(); S.session.state = 'stopping'; save(); render(); };
+$('cancel').onclick = () => { if (S.session.state === 'stopping') S.session.state = 'active'; else { S.session = null; S.step = 'pay'; } save(); showMap(); render(); };
+$('stop').onclick = () => { if (S.session.kind !== 'paid' || wayOf(S.session) === 'meter') return finish(); S.session.state = 'stopping'; save(); render(); };
 $('plus').onclick = () => { const s = S.session; s.end = Math.max(s.end, Date.now()) + 9e5; s.warned = 0; save(); render(); };
 $('ics').onclick = () => { const a = el('a', { href: URL.createObjectURL(new Blob([L_.ics(S.session)], { type: 'text/calendar' })), download: 'parking.ics' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); };
 $('clear').onclick = e => { if (e.target.dataset.sure) { S.history = []; delete e.target.dataset.sure; e.target.textContent = tr('Clear history'); save(); render(); } else { e.target.dataset.sure = 1; e.target.textContent = tr('Tap again to delete everything'); } };

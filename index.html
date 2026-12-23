@@ -45,11 +45,6 @@
       <div id="info" class="card" hidden></div>
       <p class="ask">What does the sign say?</p>
       <div class="seg" role="group" aria-label="Type of parking"><button id="k-paid" data-kind="paid">Paid</button><button id="k-blue" data-kind="blue">Blue disc</button><button id="k-free" data-kind="free">Free</button></div>
-      <div id="paid-only">
-        <label for="zone">Zone code, from the parking meter</label>
-        <input id="zone" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="As printed on the meter">
-        <div id="known" class="chips"></div>
-      </div>
       <p id="blue-only" class="note">Free with a parking disc. Check on the sign how long you may stay and on which days the disc applies.</p>
       <p id="free-only" class="note">Nothing to pay. The app remembers where your car is and reminds you when you want.</p>
       <label for="plate">Licence plate</label>
@@ -60,11 +55,36 @@
       <div class="step"><button id="less" aria-label="15 minutes less">−</button><button id="more" aria-label="15 minutes more">+</button></div>
       <p id="cost" class="cost" aria-live="polite" hidden></p>
       <p id="zone-err" class="err" role="alert"></p>
-      <button id="review" class="go">Check everything</button>
+      <button id="review" class="go"></button>
+    </section>
+
+    <section id="v-pay" hidden>
+      <button class="back" data-step="zone">Change details</button>
+      <h2>How do you want to pay?</h2>
+      <p id="pay-cost" class="cost" hidden></p>
+      <div id="ways" role="group" aria-label="How do you want to pay?">
+        <button data-way="sms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5"/></svg><b>Text message to 4411</b><span id="way-sms"></span></button>
+        <button data-way="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18H7zM11 18h2"/></svg><b>A parking app</b><span id="way-app"></span></button>
+        <button data-way="meter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v12H7zM10 7h4M10 11h4M12 15v6M9 21h6"/></svg><b>At the parking meter</b><span id="way-meter"></span></button>
+      </div>
+      <div id="pay-app" hidden>
+        <p class="ask">Which app do you use?</p>
+        <div id="apps" class="chips"></div>
+        <p id="apps-also" class="note"></p>
+      </div>
+      <div id="paid-only" hidden>
+        <label for="zone">Zone code, from the parking meter</label>
+        <input id="zone" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="As printed on the meter">
+        <div id="known" class="chips"></div>
+      </div>
+      <p id="pay-src" class="note"></p>
+      <p class="note">Do not scan a QR code stuck on a meter. Criminals use fake ones.</p>
+      <p id="pay-err" class="err" role="alert"></p>
+      <button id="pay-next" class="go">Check everything</button>
     </section>
 
     <section id="v-review" hidden>
-      <button class="back" data-step="zone">Change details</button>
+      <button class="back" id="review-back" data-step="zone">Change details</button>
       <h2>One last look</h2>
       <p>Compare this with the sign and with your car. Tick each line when it is right.</p>
       <div id="checks"></div>
@@ -76,12 +96,13 @@
     <section id="v-sent" hidden>
       <h2 id="sent-title">Did 4411 confirm?</h2>
       <p id="sent-text"></p>
-      <div class="sms"><b id="sms-body"></b><span>to 4411</span></div>
+      <div class="sms" id="sms-box"><b id="sms-body"></b><span>to 4411</span></div>
+      <div id="hand"></div>
       <a id="sms-open" class="btn go">Open the text message</a>
       <button id="sms-copy" class="quiet wide">Copy text</button>
       <button id="confirmed" class="wide next">Yes, 4411 confirmed</button>
       <button id="cancel" class="quiet"></button>
-      <p class="note">Texting 4411 needs a Belgian mobile number and costs €0.15 per message sent or received. No reply? Pay at the meter.</p>
+      <p class="note" id="sent-note">Texting 4411 needs a Belgian mobile number and costs €0.15 per message sent or received. No reply? Pay at the meter.</p>
     </section>
 
     <section id="v-active" hidden>

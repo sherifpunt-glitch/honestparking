@@ -10,7 +10,7 @@ Street parking helper for Belgium: detects the municipality, makes the driver co
 - Layout: a map with a search bar and filters on top, and a sheet from below (half or full height). Forms fill the screen. From 760 px wide the sheet becomes a side panel.
 - Languages: `i18n.js` holds every sentence in English, Dutch and French. Use `tr('…')` for new text; `npm test` lists what is not translated. The app starts in the phone's language.
 - Text sizes are in rem: the Aa button scales everything. Keep it that way.
-- The app never takes payment. 4411 does, by text message. Start: `ZONE PLATE`. Stop: `Q`.
+- The app never takes payment. The driver picks a 4411 text (start `ZONE PLATE`, stop `Q`), a parking app or the meter, and confirms it worked. What each city accepts is in `PAY` in `logic.js`, with sources: check it now and then.
 - For the street name, coordinates go to OpenStreetMap's Nominatim. Its public server and the public map tiles are for light use: switch to a paid provider before a real launch.
 
 `python3 tools/build-zones.py` rebuilds `data/zones.json` from government open data. Publishers, links, licences and dates are listed in `SRC` in that script and shown in the app under Find. Rerun it regularly: zones, hours and prices change. Prices, hours and limits for Ghent, Liège, Mons and Namur, and the paid days for Antwerp, are typed into the script, as they are not in the open data. Ghent indexes its prices every February. Blue disc rule: road code, art. 27.1.
