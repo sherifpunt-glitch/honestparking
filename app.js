@@ -19,9 +19,9 @@ if (!preview) L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ma
 function center(lat, lon, z) { const down = innerWidth < 760 ? view === 'find' ? 38 : 16 : 0; map.setView(map.unproject(map.project([lat, lon], z).subtract([0, down]), z), z); }
 const borders = L.layerGroup().addTo(map);
 const dots = L.layerGroup().addTo(map);
-const HUE = { red: '#c8102e', orange: '#ef7d00', yellow: '#f5c400', green: '#2e9e4f', grey: '#7a828c', blue: '#1f6bd0', pink: '#f277c6', purple: '#8e3fbf', free: '#00a08a' };
+const HUE = { red: '#d2473f', orange: '#e08a1e', yellow: '#f5c400', green: '#2e9e4f', grey: '#7a828c', blue: '#2467bd', pink: '#f277c6', purple: '#7b4bb3', free: '#2f9e5b' };
 // On the map, colour says what you may do now, not the city's own zone colour.
-const NOW = { free: '#00a08a', freenow: '#00a08a', blue: '#1f6bd0', ticket: '#8e3fbf', paid: '#d3142f', check: '#ef7d00', closed: '#6b7480' };
+const NOW = { free: '#2f9e5b', freenow: '#2f9e5b', blue: '#2467bd', ticket: '#7b4bb3', paid: '#d9534a', check: '#e08a1e', closed: '#6b7a80' };
 // Cities that draw single strips or spaces: accept the closest one within 60 m. A finger on a map is not exact.
 const place = (l, t) => L_.parkingAt(zones, l, t && !ZONED.includes(t.nl) ? 60 : 0);
 const spot = () => S.loc && S.loc.lat ? place(S.loc, townOf()) : null;
@@ -36,7 +36,7 @@ function drawZones() {
   const b = map.getBounds().pad(.2), far = map.getZoom() < 14;
   $('zoom-hint').hidden = view !== 'find' || !far || want === 'site' || !!look;
   if (S.session || (view !== 'find' && S.step !== 'where') || view === 'plates' || view === 'history') return;
-  if (view === 'find') for (const s of zones.sites) if (b.contains([s.lat, s.lon]) && (want === 'site' ? s.kind !== 'park' : want === 'free' && s.free)) L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 2, fillColor: s.free ? NOW.free : '#0a4da3', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
+  if (view === 'find') for (const s of zones.sites) if (b.contains([s.lat, s.lon]) && (want === 'site' ? s.kind !== 'park' : want === 'free' && s.free)) L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 2, fillColor: s.free ? NOW.free : '#0e5a63', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
   if (far) return;
   const now = new Date(), memo = new Map();
   for (const s of zones.shapes) {
@@ -48,8 +48,8 @@ function drawZones() {
   }
 }
 let mv; map.on('moveend', () => { clearTimeout(mv); mv = setTimeout(() => { drawZones(); if (view === 'find') rFind(); }, 120); });
-const pin = L.marker([50.6, 4.5], { draggable: true, autoPan: true, keyboard: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#d3142f" stroke="#fff" stroke-width="2.5"/><path d="M17 31V11h6a6 6 0 0 1 0 12h-6" fill="none" stroke="#fff" stroke-width="4.5"/></svg>' }) });
-const halo = L.circle([0, 0], { radius: 1, color: '#d3142f', weight: 1, fillOpacity: .12, interactive: false });
+const pin = L.marker([50.6, 4.5], { draggable: true, autoPan: true, keyboard: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#d9534a" stroke="#fff" stroke-width="2.5"/><path d="M17 31V11h6a6 6 0 0 1 0 12h-6" fill="none" stroke="#fff" stroke-width="4.5"/></svg>' }) });
+const halo = L.circle([0, 0], { radius: 1, color: '#d9534a', weight: 1, fillOpacity: .12, interactive: false });
 pin.on('dragend', () => { const p = pin.getLatLng(); setPos(p.lat, p.lng, 0, 'pin'); });
 map.on('click', e => {
   if (view === 'find') return lookAt(e.latlng.lat, e.latlng.lng);
@@ -61,7 +61,7 @@ function drawBorders() {
   const cur = townOf();
   for (const t of towns) {
     const on = t === cur;
-    const p = L.polygon(t.rings.map(r => r.map(([x, y]) => [y, x])), { color: on ? '#0a4da3' : '#6a89b3', weight: on ? 3 : .8, fillColor: '#0a4da3', fillOpacity: on && preview ? .1 : 0, interactive: false });
+    const p = L.polygon(t.rings.map(r => r.map(([x, y]) => [y, x])), { color: on ? '#0e5a63' : '#6f9a9f', weight: on ? 3 : .8, fillColor: '#0e5a63', fillOpacity: on && preview ? .1 : 0, interactive: false });
     if (on && (preview || !S.loc.lat)) p.bindTooltip(tn(t), { permanent: true, direction: 'center' });
     borders.addLayer(p);
   }
@@ -73,7 +73,7 @@ function showMap(move) {
 }
 
 // The spot someone taps to compare prices. It is separate from the red pin, which is their car.
-const eye = L.marker([0, 0], { keyboard: false, interactive: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#0b1f3a" stroke="#fff" stroke-width="2.5"/><path d="M29 13.5a9 9 0 1 0 0 13M12 18h11M12 22h11" fill="none" stroke="#fff" stroke-width="3"/></svg>' }) });
+const eye = L.marker([0, 0], { keyboard: false, interactive: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#0b3138" stroke="#fff" stroke-width="2.5"/><path d="M29 13.5a9 9 0 1 0 0 13M12 18h11M12 22h11" fill="none" stroke="#fff" stroke-width="3"/></svg>' }) });
 async function lookAt(lat, lon) {
   const n = ++lookReq; look = { lat, lon, acc: 0, street: '' }; eye.setLatLng([lat, lon]).addTo(map);
   const y = map.latLngToContainerPoint([lat, lon]).y; if (y < 185) map.panBy([0, y - 185]); // keep the pin clear of the filters
@@ -241,7 +241,7 @@ const townNote = t => t.nl === 'Mechelen' ? tr('Around the centre, the city sets
 const law = () => tr('Blue zone sign without extra text: disc needed on working days 9:00 to 18:00, for 2 hours at most.');
 const srcLine = id => zones.src[id] ? tr('Source: {0}, data from {1}.', tr(zones.src[id][0]), zones.src[id][3]) : '';
 const speak = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-const COLOUR = { free: '#00806e', freenow: '#00806e', blue: '#1558ad', ticket: '#7a32a8', paid: '#b81128', check: '#b81128', closed: '#4d5560', none: '#4d5560' };
+const COLOUR = { free: '#23814a', freenow: '#23814a', blue: '#2467bd', ticket: '#7b4bb3', paid: '#c2413b', check: '#c2413b', closed: '#56646b', none: '#56646b' };
 // Everything about one place, in big plain words. Used for the car, the chosen spot and any tapped street.
 function facts(p, t) {
   const near = p && p.other.length ? tr('Right next to you: {0}. Check which sign is yours.', p.other.map(n => tr(n)).join(', ').toLowerCase()) : '';
