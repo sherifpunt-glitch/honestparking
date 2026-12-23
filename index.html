@@ -153,6 +153,27 @@
     </section>
   </div>
 </main>
+<dialog id="warn" aria-labelledby="w-title"><form id="warn-form">
+  <h2 id="w-title">Warn other drivers</h2>
+  <p id="w-place" class="lead"></p>
+  <fieldset class="pick"><legend>What did you see?</legend>
+    <label><input type="radio" name="kind" value="broken"><span>Car broken into</span></label>
+    <label><input type="radio" name="kind" value="glass"><span>Broken glass on the ground</span></label>
+    <label><input type="radio" name="kind" value="trying"><span>Someone trying car doors</span></label>
+    <label><input type="radio" name="kind" value="dark"><span>Dark, no lighting</span></label></fieldset>
+  <fieldset class="pick side"><legend>When?</legend>
+    <label><input type="radio" name="seen" value="0" checked><span>Today</span></label>
+    <label><input type="radio" name="seen" value="1"><span>Yesterday</span></label>
+    <label><input type="radio" name="seen" value="2"><span>This week</span></label></fieldset>
+  <label for="w-text">Your message (optional)</label>
+  <textarea id="w-text" name="text" maxlength="200" rows="3"></textarea>
+  <p class="note">Everyone can read this. Do not write names, plates or phone numbers.</p>
+  <p id="w-err" class="err" role="alert"></p>
+  <button id="w-send" class="go">Send the warning</button>
+  <button id="w-close" type="button" class="quiet">Cancel</button>
+  <p class="note">Is it happening now? Call the police: <a href="tel:101">101</a></p>
+</form></dialog>
+
 <nav aria-label="Main">
   <button id="nav-park" data-view="park"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v3M17 16v3"/></svg>Park</button>
   <button id="nav-find" data-view="find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.500M4 10.500h9M4 13.500h9"/></svg>Prices</button>
@@ -163,6 +184,6 @@
 <script src="vendor/leaflet.js"></script>
 <script src="i18n.js"></script>
 <script src="logic.js"></script>
-<script src="app.js"></script>
+<script src="config.js"></script><script src="warnings.js"></script><script src="app.js"></script>
 </body>
 </html>

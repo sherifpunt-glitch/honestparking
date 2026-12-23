@@ -24,3 +24,9 @@ Borders: bmesuere/belgium-topojson (CC0). Map: Leaflet (BSD-2), OpenStreetMap co
 `.github/workflows/update.yml` rebuilds zones, meters and car parks, then `tools/check-update.js` compares them with the published files. It stops (and GitHub emails the owner) when a city's data suddenly shrinks or a rule cannot be shown. Otherwise it writes `data/changes.json`, which the app uses to say "Changed here on ...", and publishes. Not automatic: the prices, hours and limits typed into `build-zones.py`, and the street register.
 
 Car parks: `tools/build-parks.py` merges city lists with those of Q-Park, Indigo and Interparking. Their files on transportdata.be state no licence. Safety: only Ghent publishes thefts from cars per neighbourhood. The app shows the count and never calls a place safe. Google reviews may not be copied, so the app only links to them.
+
+## Safety sign and shared warnings
+
+The card shows one sign: warnings from drivers within 300 m first, otherwise Ghent's police count compared between neighbourhoods, otherwise "no figures". It never says "safe".
+
+Warnings (`warnings.js`) are stored in Firebase Firestore, and stay hidden until `config.js` holds a project id and web API key. Setup: create a Firebase project (free plan), enable Anonymous sign-in, create a Firestore database in Europe (`eur3`), publish `firestore.rules`. The rules refuse links, plates, phone numbers, edits by others and more than one warning per person per 5 minutes. A warning disappears after 3 reports or 30 days; the owner can delete any of them in the Firebase console. Nobody can read who wrote a warning. The app asks for warnings per block of about 15 km, not for the exact place.

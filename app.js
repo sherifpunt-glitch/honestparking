@@ -39,6 +39,7 @@ function drawZones() {
   if (S.session || (view !== 'find' && S.step !== 'where') || view === 'plates' || view === 'history') return;
   if (view === 'find') for (const s of zones.sites) if (b.contains([s.lat, s.lon]) && (want === 'site' ? s.kind !== 'park' : want === 'free' && s.free)) L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 2, fillColor: s.free ? NOW.free : '#0e5a63', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
   if (view === 'find' && want === 'park') for (const s of parks) if (b.contains([s.y, s.x])) L.circleMarker([s.y, s.x], { radius: 11, color: '#fff', weight: 2.5, fillColor: '#0e5a63', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
+  if (shared && !far) { const c = map.getCenter(); for (const w of shared.list(c.lat, c.lng) || []) if (b.contains([w.lat, w.lon])) L.marker([w.lat, w.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'alert', iconSize: [30, 30], html: '!' }) }).addTo(overlay); }
   if (far) return;
   const now = new Date(), memo = new Map();
   for (const s of zones.shapes) {
@@ -309,13 +310,41 @@ const day = d => new Date(d + 'T12:00').toLocaleDateString(I18N.locale, { day: '
 const hoodAt = o => hoods && hoods.hoods.find(h => L_.inside(h[2], o.lon, o.lat));
 const LEVEL = [' Higher than in most neighbourhoods of Ghent.', ' About the middle for Ghent.', ' Lower than in most neighbourhoods of Ghent.'];
 const hoodText = h => { const i = hoods.hoods.filter(x => x[1] > h[1]).length / hoods.hoods.length; return tr('Police counted {0} thefts from cars in this neighbourhood in {1} ({2}).', h[1], hoods.year, h[0]) + ' ' + tr(LEVEL[i < 1 / 3 ? 0 : i < 2 / 3 ? 1 : 2].trim()); };
+// The safety sign: what drivers saw here comes first, then the police count. Never the word safe: nobody can promise that.
+const shared = self.WARNINGS && WARNINGS.projectId ? Warnings.make(WARNINGS, localStorage) : null;
+const ago = w => { const n = Math.floor((new Date().setHours(12) - new Date(w.at).setHours(12)) / 864e5 + .5) + [0, 1, 3][w.seen]; return n < 1 ? tr('today') : n === 1 ? tr('yesterday') : tr('{0} days ago', n); };
+let whyOpen = false;
 function theft(o, t) {
-  const h = hoodAt(o);
-  return el('details', { className: 'theft' }, el('summary', { textContent: tr('Car break-ins here') }), el('ul', {},
-    el('li', { textContent: h ? hoodText(h) + ' ' + tr('Busy places have more cars, so also more thefts.') : tr('We have no police figures per street for {0}, so we cannot say if it is safe.', tn(t)) }),
-    el('li', { textContent: tr('Always: lock the car, close the windows and leave nothing in sight. Take keys, papers and bags with you.') })),
+  const h = hoodAt(o), all = shared && shared.list(o.lat, o.lon), seen = (all || []).map(w => ({ ...w, metres: L_.distance(o, w) })).filter(w => w.metres <= 300).sort((a, b) => a.metres - b.metres), bad = seen.filter(w => w.kind !== 'dark').length;
+  const rank = h && hoods.hoods.filter(x => x[1] > h[1]).length / hoods.hoods.length, level = bad ? 3 : h ? rank < 1 / 3 ? 3 : rank < 2 / 3 ? 2 : 1 : 0;
+  const say = bad ? bad === 1 ? tr('Be careful: a driver saw something here') : tr('Be careful: {0} warnings from drivers here', bad) : [tr('Car break-ins: no figures for this place'), tr('Few car break-ins here'), tr('Some car break-ins here'), tr('Many car break-ins here')][level];
+  if (shared && !all) shared.load(o.lat, o.lon).then(ok => { if (ok) { drawZones(); if (!S.session && (view === 'find' || S.step === 'where') && !$('warn').open) render(); } });
+  const box = el('div', { className: 'theft' }, el('p', { className: 'sign l' + level }, el('i', { ariaHidden: 'true', textContent: level === 3 ? '!' : level === 0 ? '?' : level === 1 ? '✓' : '–' }), el('b', { textContent: say })));
+  if (seen.length) box.append(el('ul', { className: 'seen' }, ...seen.slice(0, 3).map(w => { const own = shared.mine().includes(w.id); return el('li', {}, el('b', { textContent: tr(Warnings.KINDS[w.kind]) }), el('small', { textContent: `${ago(w)}, ${far(w.metres)}` }), w.text && el('q', { textContent: w.text }),
+    el('button', { className: 'link', textContent: own ? tr('Remove my warning') : tr('Wrong or rude? Report it'), async onclick(e) { e.target.disabled = true; try { await (own ? shared.remove(w.id) : shared.flag(w.id)); toast(own ? tr('Your warning is removed.') : tr('Thank you. After 3 reports it disappears.')); render(); } catch (x) { toast(x.status === 403 && !own ? tr('You reported this one already.') : tr('That did not work. Check your connection and try again.')); e.target.disabled = false; } } })); })));
+  if (shared) box.append(el('button', { className: 'quiet warnbtn', textContent: tr('Warn other drivers'), onclick: () => openWarn(o, t) }));
+  const d = el('details', { open: whyOpen, ontoggle() { whyOpen = d.open; } }, el('summary', { textContent: tr('What does this mean?') }), el('ul', {}, ...[
+    h ? hoodText(h) + ' ' + tr('Busy places have more cars, so also more thefts.') : tr('We have no police figures per street for {0}, so we cannot say if it is safe.', tn(t)),
+    shared && tr('Warnings come from other drivers of the last {0} days. We do not check them. No warnings does not mean that nothing happens here.', Warnings.DAYS),
+    shared && tr('To find warnings, the app asks our Google database for a wide area around this place, not the exact spot.'),
+    tr('Always: lock the car, close the windows and leave nothing in sight. Take keys, papers and bags with you.')].filter(Boolean).map(x => el('li', { textContent: x }))),
     ...(h ? [] : [el('a', { href: I18N.lang === 'fr' ? 'https://www.police.be/statistiques/fr/criminalite/statistiques-de-criminalite' : 'https://www.politie.be/statistieken/nl', target: '_blank', rel: 'noopener', textContent: tr('Federal police figures per town') })]));
+  box.append(d); return box;
 }
+let warnAt = null;
+function openWarn(o, t) {
+  const street = o.street || (view === 'park' && S.loc && S.loc.street); warnAt = { lat: o.lat, lon: o.lon };
+  $('warn-form').reset(); $('w-err').textContent = ''; $('w-send').disabled = false; $('w-place').textContent = [street, tn(t)].filter(Boolean).join(', '); $('warn').showModal(); $('warn').scrollTop = 0;
+}
+$('w-close').onclick = () => $('warn').close();
+$('warn-form').onsubmit = async e => {
+  e.preventDefault(); const f = new FormData(e.target), text = f.get('text').trim().replace(/\s+/g, ' '), bad = m => { $('w-err').textContent = m; $('w-send').disabled = false; };
+  if (!f.get('kind')) return bad(tr('Choose what you saw.'));
+  if (Warnings.personal(text)) return bad(tr('Please take out plates, phone numbers, email addresses and links.'));
+  $('w-send').disabled = true;
+  try { await shared.send({ ...warnAt, kind: f.get('kind'), seen: +f.get('seen'), text }); await shared.load(warnAt.lat, warnAt.lon); $('warn').close(); toast(tr('Thank you. Other drivers can see your warning now.')); drawZones(); render(); }
+  catch (x) { bad(x.status === 403 ? tr('You can send one warning every 5 minutes. Please wait a little.') : tr('That did not work. Check your connection and try again.')); }
+};
 async function loadLive() { // free spaces right now, published by Ghent only
   if (preview || Date.now() - liveAt < 12e4) return; liveAt = Date.now();
   try { const d = await (await fetch('https://data.stad.gent/api/explore/v2.1/catalog/datasets/bezetting-parkeergarages-real-time/records?limit=50&select=name,availablecapacity,isopennow,temporaryclosed,lastupdate')).json(); live = Object.fromEntries(d.results.filter(x => Date.now() - new Date(x.lastupdate) < 18e5).map(x => [x.name, x])); if (view === 'find' && want === 'park') rFind(); } catch { live = {}; }
@@ -331,7 +360,7 @@ function parkRow(s) {
     el('a', { className: 'btn quiet', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.n, s.o, t && t.nl].filter(Boolean).join(' '))}`, target: '_blank', rel: 'noopener', textContent: tr('See reviews') })));
 }
 function drawCard(box, p, t, small) {
-  const c = facts(p, t), open = box.querySelector('details')?.open; box.hidden = false; box.style.setProperty('--z', COLOUR[c.kind]);
+  const c = facts(p, t), open = box.querySelector('.rules')?.open; box.hidden = false; box.style.setProperty('--z', COLOUR[c.kind]);
   const price = r => r.eur ? r.exact ? L_.money(r.eur) : tr('up to {0}', L_.money(r.eur)) : r.ticket ? tr('Free with a ticket') : tr('Free');
   const row = r => el('tr', {}, el('th', { scope: 'row', textContent: L_.span(r.mins) }), el('td', { textContent: price(r) }));
   const say = () => {
@@ -343,13 +372,13 @@ function drawCard(box, p, t, small) {
   const ch = p && p.pos && (p.rule || p.near) && changed.list.find(x => x[3] === (p.rule || p.near).p[0].t && L_.distance({ lat: x[0], lon: x[1] }, p.pos) < 40);
   if (ch) box.append(el('p', { className: 'changed', textContent: ch[2] === ch[3] ? tr('New hours or prices here since {0}.', day(ch[4])) : ch[2] ? tr('Changed here on {0}. Before: {1}.', day(ch[4]), tr(ch[2]).toLowerCase()) : tr('New zone here since {0}.', day(ch[4])) }));
   if (small) return;
+  if (p && p.pos) box.append(theft(p.pos, t));
   if (c.rows.length) box.append(el('table', {}, el('caption', { textContent: c.list }), el('tbody', {}, ...c.rows.map(row))));
-  if (c.tips.length || c.src) { const d = el('details', { open: !!open }, el('summary', { textContent: tr('Rules and hours') }), el('ul', {}, ...c.tips.map(x => el('li', { textContent: x }))), el('small', { textContent: [c.src, changed.checked && tr('Last checked for changes: {0}.', day(changed.checked))].filter(Boolean).join(' ') })); box.append(d); }
+  if (c.tips.length || c.src) { const d = el('details', { className: 'rules', open: !!open }, el('summary', { textContent: tr('Rules and hours') }), el('ul', {}, ...c.tips.map(x => el('li', { textContent: x }))), el('small', { textContent: [c.src, changed.checked && tr('Last checked for changes: {0}.', day(changed.checked))].filter(Boolean).join(' ') })); box.append(d); }
   // Meters with their number, where the city publishes them.
   const near = p ? p.meters.slice(0, 3) : [];
   if (near.length) box.append(el('div', { className: 'meters' }, el('b', { textContent: tr('Closest parking meters') }), el('ul', {}, ...near.map(m => el('li', {}, el('strong', { textContent: m.code ? tr('No. {0}', m.code) : tr('No number published') }), el('span', { textContent: `${m.address}, ${Math.max(5, Math.round(m.metres / 5) * 5)} m` }))))));
   else if (!METERED.includes(t.nl)) box.append(el('p', { className: 'meters', textContent: tr('{0} does not publish its meter numbers. You find the number on the meter itself.', tn(t)) }));
-  if (p && p.pos) box.append(theft(p.pos, t));
   if (speak) box.append(el('button', { className: 'quiet say', textContent: tr('Read this aloud'), onclick: say }));
 }
 function rLook() {

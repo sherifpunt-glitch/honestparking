@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function me() { return request.auth.uid; }
+    function doc(c, id) { return /databases/$(db)/documents/$(c)/$(id); }
+    function clean(t) {
+      return t is string && t.size() <= 200
+        && !t.matches('(?is).*(https?:|www[.]|@|[a-z0-9]+[.](com|be|net|org|eu|io|nl|fr)\\b).*')
+        && !t.matches('(?s).*([0-9][ ./-]*){6,}.*')
+        && !t.matches('(?is).*\\b([0-9][ .-]?)?([a-z]{3}[ .-]?[0-9]{3}|[0-9]{3}[ .-]?[a-z]{3})\\b.*');
+    }
+    // Everyone may read warnings. They never contain who wrote them.
+    match /warnings/{id} {
+      allow list: if request.query.limit <= 300;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['cell', 'lat', 'lon', 'kind', 'seen', 'text', 'at', 'flags'])
+        && request.resource.data.keys().hasAll(['cell', 'lat', 'lon', 'kind', 'seen', 'text', 'at', 'flags'])
+        && request.resource.data.cell.matches('[0-9]{3,4}_[0-9]{2,3}_[0-9]{4}-[0-9]{2}')
+        && request.resource.data.lat is number && request.resource.data.lat > 49.4 && request.resource.data.lat < 51.6
+        && request.resource.data.lon is number && request.resource.data.lon > 2.5 && request.resource.data.lon < 6.5
+        && request.resource.data.kind in ['broken', 'glass', 'trying', 'dark']
+        && request.resource.data.seen in [0, 1, 2]
+        && clean(request.resource.data.text)
+        && request.resource.data.at == request.time
+        && request.resource.data.flags == 0
+        && getAfter(doc('authors', id)).data.uid == me()
+        && getAfter(doc('limits', me())).data.last == id
+        && getAfter(doc('limits', me())).data.at == request.time;
+      // "Wrong or rude?": one more flag, once per person.
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['flags'])
+        && request.resource.data.flags == resource.data.flags + 1
+        && !exists(doc('flags', id + '_' + me())) && existsAfter(doc('flags', id + '_' + me()));
+      allow delete: if request.auth != null && get(doc('authors', id)).data.uid == me();
+    }
+    // Private bookkeeping: nobody can read these.
+    match /authors/{id} { allow create: if request.auth != null && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me() && !exists(doc('warnings', id)) && existsAfter(doc('warnings', id)); }
+    match /flags/{id} { allow create: if request.auth != null && id.matches('.*_' + me()) && request.resource.data.keys().size() == 0; }
+    // One warning per person every 5 minutes.
+    match /limits/{uid} {
+      allow create, update: if request.auth != null && uid == me() && request.resource.data.keys().hasOnly(['at', 'last']) && request.resource.data.at == request.time
+        && (resource == null || resource.data.at < request.time - duration.value(5, 'm'));
+    }
+  }
+}
