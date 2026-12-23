@@ -252,6 +252,7 @@
     "No car park listed within 5 km. The official lists do not have them all.": ["Geen parking gevonden binnen 5 km. Niet alle parkings staan in de officiële lijsten.", "Aucun parking trouvé à moins de 5 km. Les listes officielles ne les contiennent pas tous."],
     "City of Ghent: police figures per neighbourhood": ["Stad Gent: politiecijfers per wijk", "Ville de Gand : chiffres de police par quartier"],
     // Safety sign and shared warnings
+    "Your privacy": ["Uw privacy", "Votre vie privée"],
     "today": ["vandaag", "aujourd'hui"],
     "yesterday": ["gisteren", "hier"],
     "{0} days ago": ["{0} dagen geleden", "il y a {0} jours"],

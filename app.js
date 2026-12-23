@@ -466,7 +466,7 @@ const fixed = [], walk = document.createTreeWalker(document.body, NodeFilter.SHO
 while (walk.nextNode()) { const n = walk.currentNode, k = n.nodeValue.trim(); if (I18N.T[k]) fixed.push(s => n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), () => tr(k))); }
 for (const a of ['aria-label', 'placeholder']) document.querySelectorAll(`[${a}]`).forEach(e => { const k = e.getAttribute(a); if (I18N.T[k]) fixed.push(() => e.setAttribute(a, tr(k))); });
 function setLang(l) {
-  I18N.set(l); document.documentElement.lang = $('lang').value = I18N.lang; fixed.forEach(f => f()); sheet(false); setSize(); rSources(); delete $('clear').dataset.sure;
+  I18N.set(l); document.documentElement.lang = $('lang').value = I18N.lang; document.querySelectorAll('.privacy').forEach(a => a.href = 'privacy.html#' + I18N.lang); fixed.forEach(f => f()); sheet(false); setSize(); rSources(); delete $('clear').dataset.sure;
   for (const [c, k] of [['in', 'Zoom in'], ['out', 'Zoom out']]) { const b = document.querySelector('.leaflet-control-zoom-' + c); b.title = tr(k); b.setAttribute('aria-label', tr(k)); }
 }
 setLang(S.lang || ((navigator.languages || [navigator.language]).map(l => l.slice(0, 2)).find(l => ['nl', 'fr', 'en'].includes(l)) || 'en'));
