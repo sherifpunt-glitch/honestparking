@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Parkcheck Belgium</title>
+<title>Honestparking</title>
 <meta name="claude:search" content="A street parking app for Belgium, similar in purpose to EasyPark. It finds which municipality the car is in, asks the driver to confirm the place, zone code and licence plate, then prepares the 4411 text message and runs a countdown. It shows what parking costs at your location or at any street you tap, and maps free streets, blue zones and park-and-ride sites, from Belgian government data. In Dutch, French and English. Large text and buttons, read-aloud prices, a map and saved plates.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a4da3">
@@ -14,13 +14,21 @@
 </head>
 <body>
 <header>
-  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="6" fill="#fff"/><path d="M13 32V8h9a7.5 7.5 0 0 1 0 15h-9" fill="none" stroke="#0a4da3" stroke-width="5.5"/></svg><span>Parkcheck</span></h1>
-  <select id="lang" aria-label="Language"><option value="nl" lang="nl">Nederlands</option><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select>
+  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="6" fill="#fff"/><path d="M13 32V8h9a7.5 7.5 0 0 1 0 15h-9" fill="none" stroke="#0a4da3" stroke-width="5.5"/></svg><span>Honestparking</span></h1>
+  <select id="lang" aria-label="Language"><option value="nl" lang="nl" aria-label="Nederlands">NL</option><option value="fr" lang="fr" aria-label="Français">FR</option><option value="en" lang="en" aria-label="English">EN</option></select>
   <button id="size"><span aria-hidden="true">A</span><b aria-hidden="true">A</b></button>
 </header>
 <main>
   <div id="map" role="application" aria-label="Map of where your car is"></div>
+  <div id="top">
+    <div class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="q" type="search" list="towns" aria-label="Type a town or commune" placeholder="Type a town or commune" autocomplete="off" enterkeyhint="search"></div>
+    <datalist id="towns"></datalist>
+    <div id="filters" class="want" role="group" aria-label="What are you looking for"><button id="w-free" data-want="free"><i style="--z:#00a08a"></i>Free now</button><button id="w-blue" data-want="blue"><i style="--z:#1f6bd0"></i>Blue disc</button><button id="w-site" data-want="site"><i style="--z:#0a4da3"></i>P+R</button></div>
+    <p id="zoom-hint" hidden>Zoom in on the map to see the streets in colour.</p>
+  </div>
+  <button id="locate" aria-label="Show where I am"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button>
   <div id="panel">
+    <button id="grip" aria-expanded="false"><i></i><span class="sr">Show more</span></button>
     <section id="v-where">
       <p id="where-lead" class="lead">Are you parked here?</p>
       <h2 id="town">Where is your car?</h2>
@@ -29,9 +37,6 @@
       <p id="where-note" role="status"></p>
       <button id="yes" class="go" hidden>Yes, my car is here</button>
       <button id="find" class="go">Find my location</button>
-      <label for="search">Not right? Tap your car on the map, or type the town</label>
-      <input id="search" list="towns" placeholder="Type a town or commune" autocomplete="off">
-      <datalist id="towns"></datalist>
     </section>
 
     <section id="v-zone" hidden>
@@ -51,7 +56,8 @@
       <div class="row"><select id="plate"></select><button id="add-plate" class="quiet">Add plate</button></div>
       <label for="mins" id="mins-label">How long are you staying?</label>
       <div id="quick" class="chips"></div>
-      <div class="step"><button id="less" aria-label="15 minutes less">−</button><output id="mins" aria-live="polite"></output><button id="more" aria-label="15 minutes more">+</button></div>
+      <div class="dial" id="dial"><svg viewBox="0 0 220 220" aria-hidden="true"><circle class="track" cx="110" cy="110" r="94"/><circle class="arc" id="arc" cx="110" cy="110" r="94" pathLength="100" transform="rotate(-90 110 110)"/><circle id="knob" r="15"/></svg><div class="mid"><output id="mins" aria-live="polite"></output><span id="until"></span></div></div>
+      <div class="step"><button id="less" aria-label="15 minutes less">−</button><button id="more" aria-label="15 minutes more">+</button></div>
       <p id="cost" class="cost" aria-live="polite" hidden></p>
       <p id="zone-err" class="err" role="alert"></p>
       <button id="review" class="go">Check everything</button>
@@ -78,9 +84,7 @@
     </section>
 
     <section id="v-active" hidden>
-      <p class="lead" id="act-lead"></p>
-      <h2 id="count" aria-live="off"></h2>
-      <div class="bar"><i id="fill"></i></div>
+      <div class="dial"><svg viewBox="0 0 220 220" aria-hidden="true"><circle class="track" cx="110" cy="110" r="94"/><circle class="arc" id="fill" cx="110" cy="110" r="94" pathLength="100" transform="rotate(-90 110 110)"/></svg><div class="mid"><span id="act-lead"></span><b id="count"></b></div></div>
       <p id="act-text"></p>
       <p id="act-cost" class="cost" hidden></p>
       <div class="plate" id="act-plate"></div>
@@ -94,18 +98,15 @@
       <h2 id="look-title">Tap a street to see the price</h2>
       <div id="look" class="card" hidden></div>
       <div id="look-acts" class="stack" hidden><a id="look-drive" class="btn go" target="_blank" rel="noopener">Drive there</a><button id="look-park" class="quiet">My car is parked here</button></div>
-      <label for="search2">Go to another town</label>
-      <input id="search2" list="towns" placeholder="Type a town or commune" autocomplete="off">
-      <button id="find-me" class="quiet wide">Show where I am</button>
-      <h3>Where can I park for free?</h3>
-      <div class="seg want" role="group" aria-label="What are you looking for"><button id="w-free" data-want="free">Free now</button><button id="w-blue" data-want="blue">Blue disc</button><button id="w-site" data-want="site">P+R</button></div>
-      <p id="zoom-hint" class="warn" hidden>Zoom in on the map to see the streets in colour.</p>
+      <div id="list">
+      <h3 id="list-title"></h3>
+      <ul id="results"></ul>
       <p class="key"><span><i style="--z:#00a08a"></i>Free now</span> <span><i style="--z:#1f6bd0"></i>Disc</span> <span><i style="--z:#d3142f"></i>Paid</span> <span><i style="--z:#ef7d00"></i>Check days</span> <span><i style="--z:#6b7480"></i>Not allowed</span></p>
             <p id="find-where" class="note"></p>
       <p id="find-gap" class="gap"></p>
-      <ul id="results"></ul>
       <p class="note">The sign on the street always counts. Temporary signs are not in this data. Prices are for ordinary cars, without a resident or disabled card.</p>
       <details><summary>Official sources and dates</summary><ul id="sources"></ul></details>
+      </div>
     </section>
 
     <section id="v-plates" hidden>

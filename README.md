@@ -1,4 +1,4 @@
-# Parkcheck Belgium
+# Honestparking
 
 Street parking helper for Belgium: detects the municipality, makes the driver confirm place, zone code and plate, prepares the 4411 text, and counts down.
 
@@ -7,6 +7,7 @@ Street parking helper for Belgium: detects the municipality, makes the driver co
 - `logic.js` is pure logic, `app.js` the interface, `data/belgium.json` the 2025 municipal borders.
 - Prices: `card`, `quote` and `prices` in `logic.js` work out a stay minute by minute from the rules in `data/zones.json`, with public holidays counted as Sundays. Between two published steps they show the next step as "up to".
 - Prices come from the parking data of Brussels and Antwerp, and from the council regulations or city pages of Ghent, Liège, Mons and Namur. Links are next to each city in `tools/build-zones.py`. La Louvière has zones but no published price data.
+- Layout: a map with a search bar and filters on top, and a sheet from below (half or full height). Forms fill the screen. From 760 px wide the sheet becomes a side panel.
 - Languages: `i18n.js` holds every sentence in English, Dutch and French. Use `tr('…')` for new text; `npm test` lists what is not translated. The app starts in the phone's language.
 - Text sizes are in rem: the Aa button scales everything. Keep it that way.
 - The app never takes payment. 4411 does, by text message. Start: `ZONE PLATE`. Stop: `Q`.

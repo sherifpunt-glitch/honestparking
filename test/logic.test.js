@@ -95,7 +95,7 @@ test('every sentence has Dutch and French, with the same blanks', () => {
   const keys = new Set();
   for (const f of ['app.js', 'logic.js']) for (const m of src(f).matchAll(/\btr\((?:[^()'"`]*\? *)?('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?: *: *('(?:[^'\\]|\\.)*'))?/g)) for (const s of [m[1], m[2]]) if (s) keys.add(s.slice(1, -1));
   const html = src('index.html').split('<body>')[1].replace(/<script[^]*?<\/script>|<select id="lang"[^]*?<\/select>/g, '');
-  for (const m of html.matchAll(/>([^<>]*[a-z]{2}[^<>]*)</g)) if (m[1].trim() !== 'Parkcheck') keys.add(m[1].trim());
+  for (const m of html.matchAll(/>([^<>]*[a-z]{2}[^<>]*)</g)) if (m[1].trim() !== 'Honestparking') keys.add(m[1].trim());
   for (const m of html.matchAll(/(?:aria-label|placeholder)="([^"]*[a-z]{2}[^"]*)"/g)) keys.add(m[1]);
   for (const r of Z.rules) for (const p of r.p) { keys.add(p.t); if (p.n) keys.add(p.n); } for (const s of Object.values(Z.src)) keys.add(s[0]);
   assert.ok(keys.size > 200, String(keys.size)); assert.deepEqual([...keys].filter(k => !I.T[k]), []);

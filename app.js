@@ -1,5 +1,5 @@
 {
-const $ = id => document.getElementById(id), L_ = Logic, tr = I18N.tr, tn = I18N.town, KEY = 'parkcheck-v1';
+const $ = id => document.getElementById(id), L_ = Logic, tr = I18N.tr, tn = I18N.town, KEY = 'parkcheck-v1'; // the old app name: keep it, or people lose their saved plates
 const preview = window.top !== window; // inside a sandboxed frame: no GPS, SMS links or downloads
 let S = { plates: [], history: [], draft: { kind: 'paid', zone: '', plate: '', mins: 60 }, loc: null, step: 'where', session: null };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY))); } catch {}
@@ -14,7 +14,9 @@ const townOf = () => S.loc && towns.find(t => t.id === S.loc.town);
 const map = L.map('map', { zoomControl: false, minZoom: 7 }).setView([50.6, 4.5], 7);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 map.attributionControl.setPrefix(false);
-if (!preview) L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+if (!preview) L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+// Centre a spot a little below the middle, clear of the search bar and filters.
+function center(lat, lon, z) { const down = innerWidth < 760 ? view === 'find' ? 38 : 16 : 0; map.setView(map.unproject(map.project([lat, lon], z).subtract([0, down]), z), z); }
 const borders = L.layerGroup().addTo(map);
 const dots = L.layerGroup().addTo(map);
 const HUE = { red: '#c8102e', orange: '#ef7d00', yellow: '#f5c400', green: '#2e9e4f', grey: '#7a828c', blue: '#1f6bd0', pink: '#f277c6', purple: '#8e3fbf', free: '#00a08a' };
@@ -32,7 +34,7 @@ function drawDots() {
 function drawZones() {
   overlay.clearLayers();
   const b = map.getBounds().pad(.2), far = map.getZoom() < 14;
-  $('zoom-hint').hidden = view !== 'find' || !far || want === 'site';
+  $('zoom-hint').hidden = view !== 'find' || !far || want === 'site' || !!look;
   if (S.session || (view !== 'find' && S.step !== 'where') || view === 'plates' || view === 'history') return;
   if (view === 'find') for (const s of zones.sites) if (b.contains([s.lat, s.lon]) && (want === 'site' ? s.kind !== 'park' : want === 'free' && s.free)) L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 2, fillColor: s.free ? NOW.free : '#0a4da3', fillOpacity: 1, renderer: canvas, interactive: false }).addTo(overlay);
   if (far) return;
@@ -66,14 +68,16 @@ function drawBorders() {
 }
 function showMap(move) {
   const l = S.session ? S.session.loc : S.loc;
-  if (l && l.lat) { pin.setLatLng([l.lat, l.lon]).addTo(map); pin.dragging[S.session || S.step !== 'where' ? 'disable' : 'enable'](); if (l.acc > 25) halo.setLatLng([l.lat, l.lon]).setRadius(l.acc).addTo(map); else halo.remove(); if (move) { if (l.acc > 150) map.fitBounds(L.latLng(l.lat, l.lon).toBounds(l.acc * 2)); else map.setView([l.lat, l.lon], preview ? 13 : 17); } }
+  if (l && l.lat) { pin.setLatLng([l.lat, l.lon]).addTo(map); pin.dragging[S.session || S.step !== 'where' ? 'disable' : 'enable'](); if (l.acc > 25) halo.setLatLng([l.lat, l.lon]).setRadius(l.acc).addTo(map); else halo.remove(); if (move) { if (l.acc > 150) map.fitBounds(L.latLng(l.lat, l.lon).toBounds(l.acc * 2)); else center(l.lat, l.lon, preview ? 13 : 17); } }
   else { pin.remove(); halo.remove(); const t = townOf(); if (t && move) map.fitBounds([[t.box[1], t.box[0]], [t.box[3], t.box[2]]], { padding: [16, 16] }); }
 }
 
 // The spot someone taps to compare prices. It is separate from the red pin, which is their car.
 const eye = L.marker([0, 0], { keyboard: false, interactive: false, icon: L.divIcon({ className: 'pin', iconSize: [44, 54], iconAnchor: [22, 53], html: '<svg viewBox="0 0 44 54"><path d="M22 53C8 36 3 29 3 20a19 19 0 0 1 38 0c0 9-5 16-19 33z" fill="#0b1f3a" stroke="#fff" stroke-width="2.5"/><path d="M29 13.5a9 9 0 1 0 0 13M12 18h11M12 22h11" fill="none" stroke="#fff" stroke-width="3"/></svg>' }) });
 async function lookAt(lat, lon) {
-  const n = ++lookReq; look = { lat, lon, acc: 0, street: '' }; eye.setLatLng([lat, lon]).addTo(map); rLook(); $('panel').scrollTop = 0;
+  const n = ++lookReq; look = { lat, lon, acc: 0, street: '' }; eye.setLatLng([lat, lon]).addTo(map);
+  const y = map.latLngToContainerPoint([lat, lon]).y; if (y < 185) map.panBy([0, y - 185]); // keep the pin clear of the filters
+  rLook(); drawZones(); $('panel').scrollTop = 0;
   const name = await streetName(look); if (n === lookReq && name) { look.street = name; rLook(); }
 }
 
@@ -119,19 +123,19 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   ({ where: rWhere, zone: rZone, review: rReview, sent: rSent, active: rActive, find: rFind, plates: rPlates, history: rHist })[cur]();
 }
-function go(step) { S.step = step; if (step === 'review') ticks = {}; save(); render(); showMap(step === 'where'); drawZones(); $('panel').scrollTop = 0; }
+function go(step) { sheet(false); S.step = step; if (step === 'review') ticks = {}; save(); render(); showMap(step === 'where'); drawZones(); $('panel').scrollTop = 0; }
 
 function rWhere() {
   const l = S.loc, t = townOf();
-  $('find').disabled = busy; $('find').textContent = busy ? tr('Looking for you…') : l ? tr('Detect my location again') : tr('Find my location');
-  $('find').className = l && t ? 'quiet' : 'go'; $('find').style.cssText = l && t ? 'width:100%;margin-top:10px' : '';
+  $('find').disabled = busy; $('find').textContent = busy ? tr('Looking for you…') : tr('Find my location');
+  $('find').hidden = !!t && !busy;
   $('yes').hidden = !t || busy; $('where-lead').hidden = !t;
   $('town').textContent = t ? tn(t) : l ? tr('Outside Belgium') : tr('Where is your car?');
   $('street').textContent = l && l.street ? tr('Near {0}', l.street) : '';
   $('here').hidden = busy || !t; if (!$('here').hidden) drawCard($('here'), spot(), t);
   if (busy) return note('');
   if (!l) return note(tr('We look up where you are and what parking costs there. You check it before anything is sent.'));
-  if (!t) return note(tr('Parkcheck only covers Belgium for now. Wrong spot? Tap the map or type a town.'), true);
+  if (!t) return note(tr('Honestparking only covers Belgium for now. Wrong spot? Tap the map or type a town.'), true);
   const near = (l.others || []).map(i => towns.find(x => x.id === i)).filter(Boolean).slice(0, 3).map(tn);
   if (near.length) note(tr('You are close to the border with {0}. Rules and zone codes differ there, so check the sign.', near.join(` ${tr('and')} `)), true);
   else if (l.acc > 100) note(tr('GPS is only accurate to about {0} right now. Tap your car on the map.', l.acc > 999 ? Math.round(l.acc / 1000) + ' km' : l.acc + ' m'), true);
@@ -142,7 +146,7 @@ function rZone() {
   document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === d.kind));
   $('paid-only').hidden = d.kind !== 'paid'; $('blue-only').hidden = !blue; $('free-only').hidden = !free;
   if (document.activeElement !== $('zone')) $('zone').value = d.zone;
-  $('mins').textContent = L_.span(d.mins); $('less').disabled = d.mins <= 15; $('more').disabled = d.mins >= 1440;
+  rDial(); $('less').disabled = d.mins <= 15; $('more').disabled = d.mins >= 1440;
   $('mins-label').textContent = blue ? tr('How long does the sign allow?') : free ? tr('When should we remind you?') : tr('How long are you staying?');
   $('plate').replaceChildren(...(S.plates.length ? S.plates.map(p => el('option', { value: p.num, textContent: L_.showPlate(p.num) + (p.name ? ` (${p.name})` : ''), selected: p.num === d.plate })) : [el('option', { value: '', textContent: tr('No plate saved yet') })]));
   $('plate').hidden = !S.plates.length;
@@ -151,7 +155,26 @@ function rZone() {
   const used = L_.knownCodes(S.history, S.loc && S.loc.lat ? S.loc : null).slice(0, 2).map(h => [h.zone, tr('used here {0}', new Date(h.start).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' }))]);
   const close = p ? p.meters.filter(m => !used.some(u => u[0] === m.code)).slice(0, 3).map(m => [m.code, `${m.address}, ${Math.round(m.metres / 5) * 5} m`]) : [];
   $('known').replaceChildren(...[...used, ...close].map(([code, why]) => { const b = el('button', { onclick() { d.zone = code; save(); rZone(); } }, el('b', { textContent: code }), ' ' + why); b.setAttribute('aria-pressed', L_.clean(d.zone) === code); return b; }));
-  $('quick').replaceChildren(...[30, 60, 90, 120, 180].map(m => { const b = el('button', { textContent: m < 60 ? `${m} min` : I18N.lang === 'fr' ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + m % 60 : ''}` : `${I18N.num(m / 60)} ${I18N.lang === 'nl' ? 'u' : 'h'}`, onclick() { d.mins = m; save(); rZone(); } }); b.setAttribute('aria-pressed', d.mins === m); return b; }));
+  $('quick').replaceChildren(...[30, 60, 120, 180].map(m => { const b = el('button', { textContent: m < 60 ? `${m} min` : `${m / 60} ${I18N.lang === 'nl' ? 'u' : 'h'}`, onclick() { d.mins = m; save(); rZone(); } }); b.setAttribute('aria-pressed', d.mins === m); return b; }));
+}
+// The round dial: one full turn is the longest stay here, or 4 hours.
+const turn = () => { const p = spot(), r = p && (p.rule || p.near), x = r && r.p[0]; return x && x.k === S.draft.kind && x.m >= 60 && x.m <= 600 ? x.m : 240; };
+function rDial() {
+  const d = S.draft, f = Math.min(1, d.mins / turn()), a = f * 2 * Math.PI, from = d.kind === 'blue' ? +L_.discTime(Date.now()) : Date.now();
+  $('mins').textContent = L_.span(d.mins); $('until').textContent = tr('until {0}', hm(from + d.mins * 6e4));
+  $('arc').style.strokeDasharray = `${f * 100} 100`; $('knob').setAttribute('cx', 110 + 94 * Math.sin(a)); $('knob').setAttribute('cy', 110 - 94 * Math.cos(a));
+}
+{
+  const dial = $('dial'), ring = dial.querySelector('svg'); let on = false;
+  const move = e => {
+    if (!on) return; const b = ring.getBoundingClientRect(), a = Math.atan2(e.clientX - b.left - b.width / 2, b.top + b.height / 2 - e.clientY), full = turn();
+    const m = Math.max(15, Math.round((a < 0 ? a + 2 * Math.PI : a) / (2 * Math.PI) * full / 15) * 15);
+    if (Math.abs(m - Math.min(S.draft.mins, full)) > full / 2 || m === S.draft.mins) return; // no jump from full to empty at the top
+    S.draft.mins = m; rZone();
+  };
+  ring.addEventListener('pointerdown', e => { on = true; ring.setPointerCapture(e.pointerId); move(e); });
+  ring.addEventListener('pointermove', move);
+  for (const t of ['pointerup', 'pointercancel']) ring.addEventListener(t, () => { if (on) { on = false; save(); } });
 }
 // Estimate for the stay the person chose. Only when the official data has one clear price for this spot.
 function estimate(mins = S.draft.mins) {
@@ -190,7 +213,7 @@ function rActive() {
   $('v-active').className = late ? 'late' : '';
   $('act-lead').textContent = late ? (free ? tr('Reminder was') : tr('Over time by')) : paid || free ? tr('Reminder in') : tr('Disc time left');
   $('count').textContent = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-  $('fill').style.width = Math.max(0, Math.min(100, late ? 100 : left / (s.end - s.start) * 100)) + '%';
+  $('fill').style.strokeDasharray = `${Math.max(0, Math.min(100, late ? 100 : left / (s.end - s.start) * 100))} 100`;
   $('act-text').textContent = `${s.place}${s.zone ? `, ${tr('zone {0}', s.zone)}` : ''}. ${late ? (paid ? tr('You may still be paying: go and stop it.') : free ? tr('Your reminder time has passed.') : tr('Move your car now.')) : tr('Be back by {0}.', hm(s.end))}`;
   const q = paid && s.rule && L_.quote(s.rule, s.start, Math.max(1, Math.ceil((Date.now() - s.start) / 6e4)), true);
   $('act-cost').hidden = !q || q.eur === null; if (q && q.eur !== null) $('act-cost').replaceChildren(tr('Cost so far:') + ' ', el('b', { textContent: about(q).toLowerCase() }));
@@ -248,24 +271,25 @@ function drawCard(box, p, t, small) {
   if (speak) box.append(el('button', { className: 'quiet say', textContent: tr('Read this aloud'), onclick: say }));
 }
 function rLook() {
-  const t = look && L_.locate(towns, look.lat, look.lon).town; $('look').hidden = $('look-acts').hidden = !t;
+  const t = look && L_.locate(towns, look.lat, look.lon).town; $('look').hidden = $('look-acts').hidden = !t; $('list').hidden = !!t;
   $('look-title').textContent = !look ? tr('Tap a street to see the price') : !t ? tr('Outside Belgium') : look.street ? `${look.street}, ${tn(t)}` : tn(t);
   if (!t) return;
   drawCard($('look'), place(look, t), t); $('look-drive').href = drive(look); $('look-park').hidden = !!S.session;
 }
 const drive = o => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${o.lat.toFixed(5)},${o.lon.toFixed(5)}`;
 const far = m => m < 5 ? tr('right here') : m < 950 ? `${Math.round(m / 10) * 10} m` : `${I18N.num((m / 1000).toFixed(1))} km`;
-const useSpot = o => { view = 'park'; eye.remove(); setPos(o.lat, o.lon, 0, 'pin'); drawZones(); $('panel').scrollTop = 0; map.setView([o.lat, o.lon], 17); };
+const useSpot = o => { view = 'park'; eye.remove(); setPos(o.lat, o.lon, 0, 'pin'); drawZones(); $('panel').scrollTop = 0; center(o.lat, o.lon, 17); };
 function rFind() {
   rLook();
   document.querySelectorAll('[data-want]').forEach(b => b.setAttribute('aria-pressed', b.dataset.want === want));
   const c = map.getCenter(), pos = { lat: c.lat, lon: c.lng }, list = L_.find(zones, pos, want, new Date(), 3).slice(0, 5), t = L_.locate(towns, pos.lat, pos.lon).town;
+  $('list-title').textContent = want === 'free' ? tr('Free now') : want === 'blue' ? tr('Blue disc') : tr('P+R and carpool');
   $('find-where').textContent = t ? tr('Distances are from the middle of the map, now {0}.', tn(t)) : tr('Move the map to a place in Belgium.');
   $('find-gap').textContent = !t || want === 'site' ? '' : !covered(t) ? [tr('{0} publishes no open parking map that we could find.', tn(t)), townNote(t), law()].filter(Boolean).join(' ') : want === 'free' && ZONED.includes(t.nl) ? tr("Streets in {0} without any colour are outside the city's paid and blue zones. They are usually free, but check for signs.", tn(t)) : '';
   $('find-gap').hidden = !$('find-gap').textContent;
   $('results').replaceChildren(...(list.length ? list.map(o => {
     const s = o.site, title = s ? s.name : tr(o.rule.p[0].t) + (o.street ? `, ${o.street}` : ''), line = s ? (s.free ? tr('Free, says the city') : tr('Price not in the official data, check on site')) + (s.places ? '. ' + tr('{0} spaces', s.places) : '') : (c => c.kind === 'free' ? tr('Free') : `${c.big}. ${c.sub}${c.kind === 'freenow' ? '' : ' ' + c.tips[0]}`)(L_.card(o.rule, new Date()));
-    const go1 = el('button', { textContent: tr('Show on map'), className: 'quiet', onclick() { map.setView([o.lat, o.lon], 17); if (!s) lookAt(o.lat, o.lon); } }), go2 = el('a', { className: 'btn quiet', href: drive(o), target: '_blank', rel: 'noopener', textContent: tr('Drive there') });
+    const go1 = el('button', { textContent: tr('Show on map'), className: 'quiet', onclick() { sheet(false); center(o.lat, o.lon, 17); if (!s) lookAt(o.lat, o.lon); } }), go2 = el('a', { className: 'btn quiet', href: drive(o), target: '_blank', rel: 'noopener', textContent: tr('Drive there') });
     return el('li', {}, el('div', {}, el('b', { textContent: title }), el('strong', { textContent: far(o.metres) }), el('small', { textContent: line })), el('span', { className: 'acts' }, go1, go2));
   }) : [el('li', { textContent: want === 'site' ? tr('No sites loaded.') : want === 'free' && t && ZONED.includes(t.nl) ? tr('No free street is listed here right now. Move the map, or try Blue disc.') : tr('Nothing listed within 3 km. Move the map, or try another choice above.') })]));
 }
@@ -286,7 +310,7 @@ function finish() {
 const askNotify = () => { try { if (!preview && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
 async function alertUser(t) {
   toast(t); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
-  try { if (Notification.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Parkcheck', { body: t, icon: 'icon-192.png', tag: 'parkcheck' }); } catch {}
+  try { if (Notification.permission === 'granted') (await navigator.serviceWorker.ready).showNotification('Honestparking', { body: t, icon: 'icon-192.png', tag: 'honestparking' }); } catch {}
 }
 function tick() {
   const s = S.session; if (!s || s.state !== 'active') return;
@@ -301,10 +325,10 @@ setInterval(() => { if (document.hidden || !towns.length) return; if (view === '
 function resetPlate() { editing = null; $('plate-form').reset(); $('p-err').textContent = ''; $('p-cancel').hidden = true; }
 document.querySelector('nav').onclick = e => {
   const b = e.target.closest('button'), v = b && b.dataset.view; if (!v) return;
-  view = v; if (speak) speechSynthesis.cancel();
+  view = v; sheet(false); if (speak) speechSynthesis.cancel();
   const at = S.session ? S.session.loc : S.loc;
   render();
-  if (v === 'find' && !look && at && at.lat) { map.setView([at.lat, at.lon], 16); look = { lat: at.lat, lon: at.lon, acc: 0, street: at.street }; }
+  if (v === 'find' && !look && at && at.lat) { center(at.lat, at.lon, 16); look = { lat: at.lat, lon: at.lon, acc: 0, street: at.street }; }
   if (v !== 'find') eye.remove(); else if (look) eye.setLatLng([look.lat, look.lon]).addTo(map);
   if (v === 'park') showMap(true);
   render(); drawDots(); drawZones(); $('panel').scrollTop = 0;
@@ -318,36 +342,45 @@ const fixed = [], walk = document.createTreeWalker(document.body, NodeFilter.SHO
 while (walk.nextNode()) { const n = walk.currentNode, k = n.nodeValue.trim(); if (I18N.T[k]) fixed.push(s => n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), () => tr(k))); }
 for (const a of ['aria-label', 'placeholder']) document.querySelectorAll(`[${a}]`).forEach(e => { const k = e.getAttribute(a); if (I18N.T[k]) fixed.push(() => e.setAttribute(a, tr(k))); });
 function setLang(l) {
-  I18N.set(l); document.documentElement.lang = $('lang').value = I18N.lang; fixed.forEach(f => f()); setSize(); rSources(); delete $('clear').dataset.sure;
+  I18N.set(l); document.documentElement.lang = $('lang').value = I18N.lang; fixed.forEach(f => f()); sheet(false); setSize(); rSources(); delete $('clear').dataset.sure;
   for (const [c, k] of [['in', 'Zoom in'], ['out', 'Zoom out']]) { const b = document.querySelector('.leaflet-control-zoom-' + c); b.title = tr(k); b.setAttribute('aria-label', tr(k)); }
 }
 setLang(S.lang || ((navigator.languages || [navigator.language]).map(l => l.slice(0, 2)).find(l => ['nl', 'fr', 'en'].includes(l)) || 'en'));
 $('lang').onchange = e => { if (speak) speechSynthesis.cancel(); S.lang = e.target.value; save(); setLang(S.lang); drawBorders(); render(); };
 document.querySelectorAll('.back').forEach(b => b.onclick = () => go(b.dataset.step));
 document.querySelector('.seg').onclick = e => { const k = e.target.dataset.kind; if (k) { S.draft.kind = k; if (k === 'blue') { const p = spot(); S.draft.mins = p && p.rule && p.rule.p[0].k === 'blue' && p.rule.p[0].m || 120; } save(); rZone(); } };
-document.querySelector('.want').onclick = e => { const w = e.target.dataset.want; if (w) { want = w; if (w === 'site' && map.getZoom() > 11) map.setZoom(11); drawZones(); rFind(); } };
+document.querySelector('.want').onclick = e => { const w = (e.target.closest('button') || e.target).dataset.want; if (w) { want = w; look = null; lookReq++; eye.remove(); map.closePopup(); $('panel').scrollTop = 0; if (w === 'site' && map.getZoom() > 11) map.setZoom(11); drawZones(); rFind(); } };
 $('look-park').onclick = () => useSpot(look);
 $('less').onclick = () => bump(-15); $('more').onclick = () => bump(15);
 function bump(n) { const d = S.draft; d.mins = Math.max(15, Math.min(1440, (n > 0 ? Math.floor(d.mins / 15) : Math.ceil(d.mins / 15)) * 15 + n)); save(); rZone(); }
-$('find-me').onclick = () => { if (!navigator.geolocation || preview) return toast(tr('This preview cannot read your GPS. Drag the map instead.')); navigator.geolocation.getCurrentPosition(p => { map.setView([p.coords.latitude, p.coords.longitude], 17); lookAt(p.coords.latitude, p.coords.longitude); }, () => toast(tr('No location. Drag the map instead.')), { enableHighAccuracy: true, timeout: 15000 }); };
+// The sheet over the map: half or full height. Tap the grip, or drag it.
+function sheet(full) { document.body.classList.toggle('full', full); $('grip').setAttribute('aria-expanded', full); $('grip').lastChild.textContent = full ? tr('Show less') : tr('Show more'); }
+{ let y = 0, dragged = false; const g = $('grip');
+  g.onpointerdown = e => { y = e.clientY; dragged = false; g.setPointerCapture(e.pointerId); };
+  g.onpointerup = e => { const d = e.clientY - y; if (Math.abs(d) > 24) { dragged = true; sheet(d < 0); } };
+  g.onclick = () => { if (dragged) dragged = false; else sheet(!document.body.classList.contains('full')); }; }
+$('locate').onclick = () => {
+  if (view === 'park' && S.session) return showMap(true);
+  if (view === 'park') return find();
+ if (!navigator.geolocation || preview) return toast(tr('This preview cannot read your GPS. Drag the map instead.')); navigator.geolocation.getCurrentPosition(p => { center(p.coords.latitude, p.coords.longitude, 17); lookAt(p.coords.latitude, p.coords.longitude); }, () => toast(tr('No location. Drag the map instead.')), { enableHighAccuracy: true, timeout: 15000 }); };
 $('find').onclick = find; $('yes').onclick = () => {
   const p = spot(), d = S.draft;
   const r = p && (p.rule || p.near); if (r) { const st = L_.status(r, new Date()), k = st.kind === 'freenow' || st.kind === 'free' ? 'free' : st.part.k === 'blue' ? 'blue' : 'paid'; if (k !== d.kind) { d.kind = k; d.mins = k === 'blue' ? st.part.m || 120 : 60; } }
   go('zone');
 };
 const typed = e => { const v = e.target.value.trim().toLowerCase(), t = v && towns.find(x => [x.name, x.nl, x.fr].some(n => n.toLowerCase() === v)); if (t) { e.target.value = ''; e.target.blur(); } return t; };
-$('search').oninput = e => {
-  const t = typed(e); if (!t) return; streetReq++;
+$('q').oninput = e => {
+  const t = typed(e); if (!t) return; sheet(false); if (view === 'find') return toTown(t); if (S.session) return; streetReq++;
   S.loc = { town: t.id, at: Date.now(), how: 'town', others: [], street: '', acc: 0 }; save(); drawBorders(); drawDots(); showMap(true); render();
 };
-$('search2').oninput = e => {
-  const t = typed(e); if (!t) return; look = null; lookReq++; eye.remove();
+function toTown(t) {
+  look = null; lookReq++; eye.remove();
   // Zoom to the parking zones when the town has them: the middle of a commune is often a field.
   const own = zones.shapes.filter(s => { const x = (s.box[0] + s.box[2]) / 2, y = (s.box[1] + s.box[3]) / 2; return x > t.box[0] && x < t.box[2] && y > t.box[1] && y < t.box[3] && s.rule.p.some(p => p.k === 'paid') && L_.locate([t], y, x).town; });
   const mid = a => a.sort((x, y) => x - y)[a.length >> 1];
   if (own.length) map.setView([mid(own.map(s => (s.box[1] + s.box[3]) / 2)), mid(own.map(s => (s.box[0] + s.box[2]) / 2))], 15); else map.fitBounds([[t.box[1], t.box[0]], [t.box[3], t.box[2]]]);
   render(); toast(tr('{0}. Tap a street to see the price.', tn(t)));
-};
+}
 $('zone').oninput = e => { S.draft.zone = e.target.value; save(); };
 $('plate').onchange = e => { S.draft.plate = e.target.value; save(); };
 $('add-plate').onclick = () => { view = 'plates'; render(); $('p-num').focus(); };

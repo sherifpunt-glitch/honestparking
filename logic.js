@@ -217,7 +217,7 @@
   }
   function ics(s) {
     const f = t => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '');
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Parkcheck//EN', 'BEGIN:VEVENT', `UID:${s.start}@parkcheck`, `DTSTAMP:${f(s.start)}`, `DTSTART:${f(s.end)}`, `DTEND:${f(s.end + 3e5)}`,
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Honestparking//EN', 'BEGIN:VEVENT', `UID:${s.start}@honestparking`, `DTSTAMP:${f(s.start)}`, `DTSTART:${f(s.end)}`, `DTEND:${f(s.end + 3e5)}`,
       `SUMMARY:${tr('Back at the car: {0}', showPlate(s.plate))}`, `DESCRIPTION:${s.kind === 'paid' ? tr('Text Q to 4411 to stop paying.') : s.kind === 'blue' ? tr('Your parking disc runs out.') : ''}`,
       'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', `DESCRIPTION:${tr('Parking ends in 10 minutes')}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   }
